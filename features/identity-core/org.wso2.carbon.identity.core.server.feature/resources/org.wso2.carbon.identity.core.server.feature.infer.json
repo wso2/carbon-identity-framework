@@ -357,7 +357,8 @@
       "saml.validate_assertion_consumer_url_for_signed_requests": false,
       "oauth.resolve_signing_key_by_kid": false,
       "console.fapi.enabled": false,
-      "authentication.basic_auth.fallback_to_request_tenant": false
+      "authentication.basic_auth.fallback_to_request_tenant": false,
+      "outbound_provisioning_management.skip_full_member_list_on_group_update": false
     },
     "IS_7.1.0": {
       "legacy_claims.allow_userstore_domain_removal_from_legacy_role_claim": false,
@@ -443,7 +444,8 @@
       "saml.validate_assertion_consumer_url_for_signed_requests": false,
       "oauth.resolve_signing_key_by_kid": false,
       "console.fapi.enabled": false,
-      "authentication.basic_auth.fallback_to_request_tenant": false
+      "authentication.basic_auth.fallback_to_request_tenant": false,
+      "outbound_provisioning_management.skip_full_member_list_on_group_update": false
     },
     "IS_7.2.0": {
       "legacy_claims.allow_userstore_domain_removal_from_legacy_role_claim": false,
@@ -486,7 +488,8 @@
       "saml.validate_assertion_consumer_url_for_signed_requests": false,
       "oauth.resolve_signing_key_by_kid": false,
       "console.fapi.enabled": false,
-      "authentication.basic_auth.fallback_to_request_tenant": false
+      "authentication.basic_auth.fallback_to_request_tenant": false,
+      "outbound_provisioning_management.skip_full_member_list_on_group_update": false
     },
     "IS_7.3.0": {
       "legacy_claims.allow_userstore_domain_removal_from_legacy_role_claim": false,
@@ -514,7 +517,8 @@
       "saml.validate_assertion_consumer_url_for_signed_requests": false,
       "oauth.resolve_signing_key_by_kid": false,
       "console.fapi.enabled": false,
-      "authentication.basic_auth.fallback_to_request_tenant": false
+      "authentication.basic_auth.fallback_to_request_tenant": false,
+      "outbound_provisioning_management.skip_full_member_list_on_group_update": false
     }
   },
   "customer_data_service.enable": {
