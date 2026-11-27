@@ -33,7 +33,9 @@ import org.wso2.carbon.identity.application.common.IdentityApplicationManagement
 import org.wso2.carbon.identity.application.common.model.ApplicationBasicInfo;
 import org.wso2.carbon.identity.application.common.model.InboundAuthenticationConfig;
 import org.wso2.carbon.identity.application.common.model.InboundAuthenticationRequestConfig;
+import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.application.common.model.ServiceProvider;
+import org.wso2.carbon.identity.application.common.util.IdentityApplicationConstants;
 import org.wso2.carbon.identity.application.authentication.framework.cache.AuthenticationRequestCacheEntry;
 import org.wso2.carbon.identity.application.authentication.framework.exception.FrameworkException;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticationRequest;
@@ -45,6 +47,7 @@ import org.wso2.carbon.identity.base.IdentityRuntimeException;
 import org.wso2.carbon.identity.common.testng.WithCarbonHome;
 import org.wso2.carbon.identity.core.ServiceURL;
 import org.wso2.carbon.identity.core.ServiceURLBuilder;
+import org.wso2.carbon.identity.core.util.IdentityCoreConstants;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.context.PrivilegedCarbonContext;
@@ -64,6 +67,10 @@ import org.wso2.carbon.identity.flow.mgt.model.FlowVariableDataType;
 import org.wso2.carbon.identity.flow.mgt.model.FlowVariablesDTO;
 import org.wso2.carbon.identity.flow.mgt.model.GraphConfig;
 import org.wso2.carbon.identity.flow.mgt.model.NodeConfig;
+import org.wso2.carbon.identity.sts.passive.ui.cache.SessionDataCache;
+import org.wso2.carbon.identity.sts.passive.ui.cache.SessionDataCacheEntry;
+import org.wso2.carbon.identity.sts.passive.ui.cache.SessionDataCacheKey;
+import org.wso2.carbon.identity.sts.passive.ui.dto.SessionDTO;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -72,9 +79,11 @@ import java.util.Map;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
@@ -103,9 +112,10 @@ public class FlowEngineUtilsTest {
     private static final String DEFAULT_MY_ACCOUNT_URL = "https://localhost:9443/myaccount";
     private static final String MY_ACCOUNT_APP_NAME = "My Account";
     private static final String ORGANIZATION_TENANT_DOMAIN = "team-a.com";
-    private static final String TEST_CLIENT_ID = "test-client-id";
     private static final String ORGANIZATION_CLIENT_ID = "org-test-client-id";
     private static final String TEST_APP_ID = "test-app-id";
+    private static final String PASSIVE_STS_REALM = "PassiveSTSSampleApp";
+    private static final String PASSIVE_STS_REPLY_URL = "https://localhost:3000/passive-sts-app";
     private static final String FLOW_TYPE = "REGISTRATION";
     private static final int TENANT_ID = -1234;
     private FlowExecutionContext testContext;
@@ -369,6 +379,270 @@ public class FlowEngineUtilsTest {
     }
 
     @Test
+    public void testCreateCompletionAuthenticationRequestForFlowTenant() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+        context.setApplicationId(TEST_APP_ID);
+        ApplicationManagementService appMgmtService = mock(ApplicationManagementService.class);
+        ServiceURLBuilder urlBuilder = mock(ServiceURLBuilder.class);
+        ServiceURL commonAuthURL = mock(ServiceURL.class);
+        String tenantCommonAuthUrl = "https://localhost:9443/commonauth";
+
+        try (MockedStatic<FlowExecutionEngineDataHolder> dataHolderMockedStatic = mockStatic(
+                FlowExecutionEngineDataHolder.class);
+             MockedStatic<IdentityUtil> identityUtilMockedStatic = mockStatic(IdentityUtil.class);
+             MockedStatic<ServiceURLBuilder> serviceURLBuilderMockedStatic = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<FrameworkUtils> frameworkUtilsMockedStatic = mockStatic(FrameworkUtils.class)) {
+
+            dataHolderMockedStatic.when(FlowExecutionEngineDataHolder::getInstance).thenReturn(dataHolderMock);
+            when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
+            when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN))
+                    .thenReturn(createOrganizationMyAccountApplication());
+            ApplicationBasicInfo appInfo = new ApplicationBasicInfo();
+            appInfo.setApplicationResourceId(TEST_APP_ID);
+            appInfo.setAccessUrl(DEFAULT_MY_ACCOUNT_URL);
+            when(appMgmtService.getApplicationBasicInfoByResourceId(TEST_APP_ID, TENANT_DOMAIN))
+                    .thenReturn(appInfo);
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
+            identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
+
+            serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
+            when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
+            when(commonAuthURL.getAbsolutePublicURL()).thenReturn(tenantCommonAuthUrl);
+
+            Map<String, String> autoLoginData =
+                    FlowExecutionEngineUtils.createCompletionAuthenticationRequest(context);
+
+            assertNotNull(autoLoginData.get(FrameworkConstants.SESSION_DATA_KEY));
+            assertEquals(autoLoginData.get(FrameworkConstants.RequestParams.TYPE),
+                    FrameworkConstants.RequestType.CLAIM_TYPE_OIDC);
+            assertEquals(autoLoginData.get(ORGANIZATION_AUTO_LOGIN_URL), tenantCommonAuthUrl);
+
+            ArgumentCaptor<AuthenticationRequestCacheEntry> cacheEntryCaptor =
+                    ArgumentCaptor.forClass(AuthenticationRequestCacheEntry.class);
+            frameworkUtilsMockedStatic.verify(() -> FrameworkUtils.addAuthenticationRequestToCache(
+                    anyString(), cacheEntryCaptor.capture()));
+            AuthenticationRequest cachedRequest = cacheEntryCaptor.getValue().getAuthenticationRequest();
+            assertEquals(cachedRequest.getTenantDomain(), TENANT_DOMAIN);
+            assertEquals(cachedRequest.getRelyingParty(), ORGANIZATION_CLIENT_ID);
+            assertTrue(cachedRequest.isUserAssertionFlow());
+            assertEquals(cachedRequest.getCommonAuthCallerPath(),
+                    URLEncoder.encode(DEFAULT_MY_ACCOUNT_URL, StandardCharsets.UTF_8.name()));
+        }
+    }
+
+    @Test
+    public void testCreatePassiveSTSCompletionAuthenticationRequest() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+        context.setApplicationId(TEST_APP_ID);
+        ApplicationManagementService appMgmtService = mock(ApplicationManagementService.class);
+        ServiceURLBuilder urlBuilder = mock(ServiceURLBuilder.class);
+        ServiceURL commonAuthURL = mock(ServiceURL.class);
+        String tenantCommonAuthUrl = "https://localhost:9443/commonauth";
+        SessionDataCache sessionDataCache = mock(SessionDataCache.class);
+
+        try (MockedStatic<FlowExecutionEngineDataHolder> dataHolderMockedStatic = mockStatic(
+                FlowExecutionEngineDataHolder.class);
+             MockedStatic<IdentityUtil> identityUtilMockedStatic = mockStatic(IdentityUtil.class);
+             MockedStatic<ServiceURLBuilder> serviceURLBuilderMockedStatic = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<FrameworkUtils> frameworkUtilsMockedStatic = mockStatic(FrameworkUtils.class);
+             MockedStatic<SessionDataCache> sessionDataCacheMockedStatic = mockStatic(SessionDataCache.class)) {
+
+            sessionDataCacheMockedStatic.when(SessionDataCache::getInstance).thenReturn(sessionDataCache);
+            dataHolderMockedStatic.when(FlowExecutionEngineDataHolder::getInstance).thenReturn(dataHolderMock);
+            when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
+            when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN))
+                    .thenReturn(createPassiveSTSApplication());
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
+            identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
+
+            serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
+            when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
+            when(urlBuilder.build()).thenReturn(commonAuthURL);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
+            when(commonAuthURL.getAbsolutePublicURL()).thenReturn(tenantCommonAuthUrl);
+            when(commonAuthURL.getRelativeInternalURL()).thenReturn("/passivests");
+
+            Map<String, String> autoLoginData =
+                    FlowExecutionEngineUtils.createCompletionAuthenticationRequest(context);
+
+            String sessionDataKey = autoLoginData.get(FrameworkConstants.SESSION_DATA_KEY);
+            assertNotNull(sessionDataKey);
+            assertEquals(autoLoginData.get(FrameworkConstants.RequestParams.TYPE),
+                    IdentityApplicationConstants.PassiveSTS.NAME);
+            assertEquals(autoLoginData.get(ORGANIZATION_AUTO_LOGIN_URL), tenantCommonAuthUrl);
+
+            ArgumentCaptor<SessionDataCacheKey> sessionDataKeyCaptor =
+                    ArgumentCaptor.forClass(SessionDataCacheKey.class);
+            ArgumentCaptor<SessionDataCacheEntry> sessionDataEntryCaptor =
+                    ArgumentCaptor.forClass(SessionDataCacheEntry.class);
+            verify(sessionDataCache).addToCache(sessionDataKeyCaptor.capture(),
+                    sessionDataEntryCaptor.capture());
+            assertEquals(sessionDataKeyCaptor.getValue().getSessionDataKey(), sessionDataKey);
+            SessionDTO sessionDTO = sessionDataEntryCaptor.getValue().getSessionDTO();
+            assertNotNull(sessionDTO);
+            assertEquals(sessionDTO.getAction(), "wsignin1.0");
+            assertEquals(sessionDTO.getRealm(), PASSIVE_STS_REALM);
+            assertEquals(sessionDTO.getReplyTo(), PASSIVE_STS_REPLY_URL);
+
+            ArgumentCaptor<AuthenticationRequestCacheEntry> cacheEntryCaptor =
+                    ArgumentCaptor.forClass(AuthenticationRequestCacheEntry.class);
+            frameworkUtilsMockedStatic.verify(() -> FrameworkUtils.addAuthenticationRequestToCache(
+                    anyString(), cacheEntryCaptor.capture()));
+            AuthenticationRequest cachedRequest = cacheEntryCaptor.getValue().getAuthenticationRequest();
+            assertEquals(cachedRequest.getTenantDomain(), TENANT_DOMAIN);
+            assertEquals(cachedRequest.getRelyingParty(), PASSIVE_STS_REALM);
+            assertEquals(cachedRequest.getType(), IdentityApplicationConstants.PassiveSTS.NAME);
+            assertTrue(cachedRequest.isUserAssertionFlow());
+        }
+    }
+
+    @Test
+    public void testPassiveSTSCompletionCachesInProvisionedTenant() throws Exception {
+
+        FlowOrganization organization = new FlowOrganization();
+        organization.setOrganizationHandle(ORGANIZATION_TENANT_DOMAIN);
+        String organizationId = organization.getOrganizationId();
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+        context.setApplicationId(TEST_APP_ID);
+        context.setFlowOrganization(organization);
+        context.setProperty(PROVISIONED_TENANT_DOMAIN, ORGANIZATION_TENANT_DOMAIN);
+        ApplicationManagementService appMgmtService = mock(ApplicationManagementService.class);
+        ServiceURLBuilder urlBuilder = mock(ServiceURLBuilder.class);
+        ServiceURL commonAuthURL = mock(ServiceURL.class);
+        SessionDataCache sessionDataCache = mock(SessionDataCache.class);
+        String[] tenantDuringCache = new String[1];
+        String organizationCommonAuthUrl = "https://localhost:9443/o/" + organizationId + "/commonauth";
+
+        identityTenantUtil.when(IdentityTenantUtil::isTenantedSessionsEnabled).thenReturn(true);
+        try (MockedStatic<FlowExecutionEngineDataHolder> dataHolderMockedStatic = mockStatic(
+                FlowExecutionEngineDataHolder.class);
+             MockedStatic<IdentityUtil> identityUtilMockedStatic = mockStatic(IdentityUtil.class);
+             MockedStatic<ServiceURLBuilder> serviceURLBuilderMockedStatic = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<FrameworkUtils> frameworkUtilsMockedStatic = mockStatic(FrameworkUtils.class);
+             MockedStatic<SessionDataCache> sessionDataCacheMockedStatic = mockStatic(SessionDataCache.class)) {
+
+            sessionDataCacheMockedStatic.when(SessionDataCache::getInstance).thenReturn(sessionDataCache);
+            doAnswer(invocation -> {
+                tenantDuringCache[0] = (String) IdentityUtil.threadLocalProperties.get()
+                        .get(IdentityCoreConstants.TENANT_NAME_FROM_CONTEXT);
+                return null;
+            }).when(sessionDataCache).addToCache(any(SessionDataCacheKey.class),
+                    any(SessionDataCacheEntry.class));
+            dataHolderMockedStatic.when(FlowExecutionEngineDataHolder::getInstance).thenReturn(dataHolderMock);
+            when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
+            when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN))
+                    .thenReturn(createPassiveSTSApplication());
+            when(appMgmtService.getServiceProvider(PASSIVE_STS_REALM, ORGANIZATION_TENANT_DOMAIN))
+                    .thenReturn(createPassiveSTSApplication());
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
+            identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
+
+            serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
+            when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
+            when(urlBuilder.build()).thenReturn(commonAuthURL);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
+            when(commonAuthURL.getAbsolutePublicURL()).thenReturn(organizationCommonAuthUrl);
+            when(commonAuthURL.getRelativeInternalURL()).thenReturn("/o/" + organizationId + "/passivests");
+
+            Map<String, String> autoLoginData =
+                    FlowExecutionEngineUtils.createCompletionAuthenticationRequest(context);
+
+            assertEquals(autoLoginData.get(ORGANIZATION_AUTO_LOGIN_URL), organizationCommonAuthUrl);
+            assertEquals(tenantDuringCache[0], ORGANIZATION_TENANT_DOMAIN);
+            assertNull(IdentityUtil.threadLocalProperties.get()
+                    .get(IdentityCoreConstants.TENANT_NAME_FROM_CONTEXT));
+        } finally {
+            identityTenantUtil.when(IdentityTenantUtil::isTenantedSessionsEnabled).thenReturn(false);
+        }
+    }
+
+    @Test
+    public void testCreateOrganizationAuthenticationRequestUsesSaasApplication() throws Exception {
+
+        FlowOrganization organization = new FlowOrganization();
+        organization.setOrganizationHandle(ORGANIZATION_TENANT_DOMAIN);
+        String organizationId = organization.getOrganizationId();
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+        context.setApplicationId(TEST_APP_ID);
+        context.setFlowOrganization(organization);
+        context.setProperty(PROVISIONED_TENANT_DOMAIN, ORGANIZATION_TENANT_DOMAIN);
+        ApplicationManagementService appMgmtService = mock(ApplicationManagementService.class);
+        ServiceURLBuilder urlBuilder = mock(ServiceURLBuilder.class);
+        ServiceURL commonAuthURL = mock(ServiceURL.class);
+        ServiceProvider saasApplication = createOrganizationMyAccountApplication();
+        saasApplication.setSaasApp(true);
+        String organizationCommonAuthUrl = "https://localhost:9443/o/" + organizationId + "/commonauth";
+        String organizationMyAccountUrl = "https://localhost:9443/t/" + TENANT_DOMAIN + "/o/" + organizationId
+                + "/myaccount";
+
+        try (MockedStatic<FlowExecutionEngineDataHolder> dataHolderMockedStatic = mockStatic(
+                FlowExecutionEngineDataHolder.class);
+             MockedStatic<IdentityUtil> identityUtilMockedStatic = mockStatic(IdentityUtil.class);
+             MockedStatic<ServiceURLBuilder> serviceURLBuilderMockedStatic = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<FrameworkUtils> frameworkUtilsMockedStatic = mockStatic(FrameworkUtils.class)) {
+
+            dataHolderMockedStatic.when(FlowExecutionEngineDataHolder::getInstance).thenReturn(dataHolderMock);
+            when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
+            when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN)).thenReturn(saasApplication);
+            when(appMgmtService.getServiceProvider(MY_ACCOUNT_APP_NAME, ORGANIZATION_TENANT_DOMAIN)).thenReturn(null);
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
+            identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
+            identityUtilMockedStatic.when(() -> IdentityUtil.getServerURL("/myaccount", true, true))
+                    .thenReturn(DEFAULT_MY_ACCOUNT_URL);
+
+            serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
+            when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
+            when(commonAuthURL.getAbsolutePublicURL()).thenReturn(organizationCommonAuthUrl);
+
+            Map<String, String> autoLoginData =
+                    FlowExecutionEngineUtils.createOrganizationAuthenticationRequest(context);
+
+            assertNotNull(autoLoginData.get(FrameworkConstants.SESSION_DATA_KEY));
+            assertEquals(autoLoginData.get(FrameworkConstants.RequestParams.TYPE),
+                    FrameworkConstants.RequestType.CLAIM_TYPE_OIDC);
+            assertEquals(autoLoginData.get(ORGANIZATION_AUTO_LOGIN_URL), organizationCommonAuthUrl);
+
+            ArgumentCaptor<AuthenticationRequestCacheEntry> cacheEntryCaptor =
+                    ArgumentCaptor.forClass(AuthenticationRequestCacheEntry.class);
+            frameworkUtilsMockedStatic.verify(() -> FrameworkUtils.addAuthenticationRequestToCache(
+                    anyString(), cacheEntryCaptor.capture()));
+            AuthenticationRequest cachedRequest = cacheEntryCaptor.getValue().getAuthenticationRequest();
+            assertEquals(cachedRequest.getTenantDomain(), ORGANIZATION_TENANT_DOMAIN);
+            assertEquals(cachedRequest.getRelyingParty(), ORGANIZATION_CLIENT_ID);
+            assertTrue(cachedRequest.isUserAssertionFlow());
+            assertEquals(cachedRequest.getCommonAuthCallerPath(),
+                    URLEncoder.encode(organizationMyAccountUrl, StandardCharsets.UTF_8.name()));
+        }
+    }
+
+    @Test
+    public void testCreateOrganizationAuthenticationRequestStillSkipsFlowTenant() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+        context.setApplicationId(TEST_APP_ID);
+
+        assertTrue(FlowExecutionEngineUtils.createOrganizationAuthenticationRequest(context).isEmpty());
+    }
+
+    @Test
+    public void testCreateCompletionAuthenticationRequestWithoutApplication() throws Exception {
+
+        FlowExecutionContext context = new FlowExecutionContext();
+        context.setTenantDomain(TENANT_DOMAIN);
+
+        assertTrue(FlowExecutionEngineUtils.createCompletionAuthenticationRequest(context).isEmpty());
+    }
+
+    @Test
     public void testResolveCompletionRedirectionUrlForProvisionedOrganization() throws Exception {
 
         FlowExecutionContext context = createProvisionedOrganizationContext();
@@ -442,11 +716,12 @@ public class FlowEngineUtilsTest {
                     .thenReturn(createOrganizationMyAccountApplication());
             identityUtilMockedStatic.when(() -> IdentityUtil.getServerURL("/myaccount", true, true))
                     .thenReturn(DEFAULT_MY_ACCOUNT_URL);
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
             identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
 
             serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
             when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
-            when(urlBuilder.build()).thenReturn(commonAuthURL);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
             when(commonAuthURL.getAbsolutePublicURL()).thenReturn(organizationCommonAuthUrl);
 
             Map<String, String> autoLoginData = FlowExecutionEngineUtils.createOrganizationAuthenticationRequest(context);
@@ -494,11 +769,12 @@ public class FlowEngineUtilsTest {
                     .thenReturn(createOidcOrganizationMyAccountApplication());
             identityUtilMockedStatic.when(() -> IdentityUtil.getServerURL("/myaccount", true, true))
                     .thenReturn(DEFAULT_MY_ACCOUNT_URL);
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
             identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
 
             serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
             when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
-            when(urlBuilder.build()).thenReturn(commonAuthURL);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
             when(commonAuthURL.getAbsolutePublicURL()).thenReturn(
                     "https://localhost:9443/o/" + organizationId + "/commonauth");
 
@@ -540,8 +816,10 @@ public class FlowEngineUtilsTest {
             when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
             when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN))
                     .thenReturn(createApplication(MY_ACCOUNT_APP_NAME));
+            ServiceProvider applicationWithoutOAuth = new ServiceProvider();
+            applicationWithoutOAuth.setApplicationResourceId(TEST_APP_ID);
             when(appMgmtService.getServiceProvider(MY_ACCOUNT_APP_NAME, ORGANIZATION_TENANT_DOMAIN))
-                    .thenReturn(new ServiceProvider());
+                    .thenReturn(applicationWithoutOAuth);
 
             Map<String, String> autoLoginData = FlowExecutionEngineUtils.createOrganizationAuthenticationRequest(context);
 
@@ -572,6 +850,52 @@ public class FlowEngineUtilsTest {
     }
 
     @Test
+    public void testCreateOrganizationAuthenticationRequestFallsBackToNameWhenResourceIdIsNotResolvable()
+            throws Exception {
+
+        FlowExecutionContext context = createProvisionedOrganizationContext();
+        String organizationId = context.getFlowOrganization().getOrganizationId();
+        ApplicationManagementService appMgmtService = mock(ApplicationManagementService.class);
+        ServiceURLBuilder urlBuilder = mock(ServiceURLBuilder.class);
+        ServiceURL commonAuthURL = mock(ServiceURL.class);
+
+        try (MockedStatic<FlowExecutionEngineDataHolder> dataHolderMockedStatic = mockStatic(
+                FlowExecutionEngineDataHolder.class);
+             MockedStatic<IdentityUtil> identityUtilMockedStatic = mockStatic(IdentityUtil.class);
+             MockedStatic<ServiceURLBuilder> serviceURLBuilderMockedStatic = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<FrameworkUtils> frameworkUtilsMockedStatic = mockStatic(FrameworkUtils.class)) {
+
+            dataHolderMockedStatic.when(FlowExecutionEngineDataHolder::getInstance).thenReturn(dataHolderMock);
+            when(dataHolderMock.getApplicationManagementService()).thenReturn(appMgmtService);
+            when(appMgmtService.getApplicationByResourceId(TEST_APP_ID, TENANT_DOMAIN))
+                    .thenReturn(createApplication(MY_ACCOUNT_APP_NAME));
+            when(appMgmtService.getServiceProvider(MY_ACCOUNT_APP_NAME, ORGANIZATION_TENANT_DOMAIN))
+                    .thenReturn(createSharedOrganizationMyAccountApplication());
+            identityUtilMockedStatic.when(() -> IdentityUtil.getServerURL("/myaccount", true, true))
+                    .thenReturn(DEFAULT_MY_ACCOUNT_URL);
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
+            identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
+
+            serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
+            when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
+            when(commonAuthURL.getAbsolutePublicURL()).thenReturn(
+                    "https://localhost:9443/o/" + organizationId + "/commonauth");
+
+            Map<String, String> autoLoginData = FlowExecutionEngineUtils.createOrganizationAuthenticationRequest(context);
+
+            assertNotNull(autoLoginData.get(FrameworkConstants.SESSION_DATA_KEY));
+            ArgumentCaptor<AuthenticationRequestCacheEntry> cacheEntryCaptor =
+                    ArgumentCaptor.forClass(AuthenticationRequestCacheEntry.class);
+            frameworkUtilsMockedStatic.verify(() -> FrameworkUtils.addAuthenticationRequestToCache(
+                    anyString(), cacheEntryCaptor.capture()));
+            // The shared application has its own resource ID and OAuth client in the organization.
+            assertEquals(cacheEntryCaptor.getValue().getAuthenticationRequest().getRelyingParty(),
+                    ORGANIZATION_CLIENT_ID);
+        }
+    }
+
+    @Test
     public void testCreateOrganizationAuthenticationRequestForCustomApplication() throws Exception {
 
         FlowExecutionContext context = createProvisionedOrganizationContext();
@@ -593,11 +917,12 @@ public class FlowEngineUtilsTest {
                     .thenReturn(createApplication("my-react-app"));
             when(appMgmtService.getServiceProvider("my-react-app", ORGANIZATION_TENANT_DOMAIN))
                     .thenReturn(createOrganizationApplication("my-react-app", "react-client-id", customAccessUrl));
+            identityUtilMockedStatic.when(IdentityUtil::getHostName).thenReturn("localhost");
             identityUtilMockedStatic.when(IdentityUtil::getOperationCleanUpTimeout).thenReturn(60L);
 
             serviceURLBuilderMockedStatic.when(ServiceURLBuilder::create).thenReturn(urlBuilder);
             when(urlBuilder.addPath(any(String[].class))).thenReturn(urlBuilder);
-            when(urlBuilder.build()).thenReturn(commonAuthURL);
+            when(urlBuilder.build("localhost")).thenReturn(commonAuthURL);
             when(commonAuthURL.getAbsolutePublicURL()).thenReturn(
                     "https://localhost:9443/o/" + organizationId + "/commonauth");
 
@@ -649,16 +974,17 @@ public class FlowEngineUtilsTest {
 
         ServiceProvider application = new ServiceProvider();
         application.setApplicationName(applicationName);
+        application.setApplicationResourceId(TEST_APP_ID);
         application.setInboundAuthenticationConfig(inboundAuthenticationConfig);
         application.setAccessUrl(accessUrl);
         return application;
     }
 
-    private ServiceProvider createMyAccountApplication() {
+    private ServiceProvider createSharedOrganizationMyAccountApplication() {
 
         InboundAuthenticationRequestConfig oauthInboundConfig = new InboundAuthenticationRequestConfig();
         oauthInboundConfig.setInboundAuthType("oauth2");
-        oauthInboundConfig.setInboundAuthKey(TEST_CLIENT_ID);
+        oauthInboundConfig.setInboundAuthKey(ORGANIZATION_CLIENT_ID);
 
         InboundAuthenticationConfig inboundAuthenticationConfig = new InboundAuthenticationConfig();
         inboundAuthenticationConfig.setInboundAuthenticationRequestConfigs(
@@ -666,6 +992,8 @@ public class FlowEngineUtilsTest {
 
         ServiceProvider application = new ServiceProvider();
         application.setApplicationName(MY_ACCOUNT_APP_NAME);
+        // A shared copy has its own resource ID in the organization.
+        application.setApplicationResourceId("shared-app-resource-id");
         application.setInboundAuthenticationConfig(inboundAuthenticationConfig);
         return application;
     }
@@ -682,6 +1010,7 @@ public class FlowEngineUtilsTest {
 
         ServiceProvider application = new ServiceProvider();
         application.setApplicationName(MY_ACCOUNT_APP_NAME);
+        application.setApplicationResourceId(TEST_APP_ID);
         application.setInboundAuthenticationConfig(inboundAuthenticationConfig);
         return application;
     }
@@ -698,6 +1027,28 @@ public class FlowEngineUtilsTest {
 
         ServiceProvider application = new ServiceProvider();
         application.setApplicationName(MY_ACCOUNT_APP_NAME);
+        application.setApplicationResourceId(TEST_APP_ID);
+        application.setInboundAuthenticationConfig(inboundAuthenticationConfig);
+        return application;
+    }
+
+    private ServiceProvider createPassiveSTSApplication() {
+
+        InboundAuthenticationRequestConfig passiveStsInboundConfig = new InboundAuthenticationRequestConfig();
+        passiveStsInboundConfig.setInboundAuthType(IdentityApplicationConstants.PassiveSTS.NAME);
+        passiveStsInboundConfig.setInboundAuthKey(PASSIVE_STS_REALM);
+        Property replyUrlProperty = new Property();
+        replyUrlProperty.setName(IdentityApplicationConstants.PassiveSTS.PASSIVE_STS_REPLY_URL);
+        replyUrlProperty.setValue(PASSIVE_STS_REPLY_URL);
+        passiveStsInboundConfig.setProperties(new Property[]{replyUrlProperty});
+
+        InboundAuthenticationConfig inboundAuthenticationConfig = new InboundAuthenticationConfig();
+        inboundAuthenticationConfig.setInboundAuthenticationRequestConfigs(
+                new InboundAuthenticationRequestConfig[]{passiveStsInboundConfig});
+
+        ServiceProvider application = new ServiceProvider();
+        application.setApplicationName(PASSIVE_STS_REALM);
+        application.setApplicationResourceId(TEST_APP_ID);
         application.setInboundAuthenticationConfig(inboundAuthenticationConfig);
         return application;
     }
