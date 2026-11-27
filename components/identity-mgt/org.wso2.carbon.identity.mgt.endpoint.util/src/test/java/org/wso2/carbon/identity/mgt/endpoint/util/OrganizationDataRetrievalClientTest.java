@@ -34,6 +34,8 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Listeners;
 import org.testng.annotations.Test;
 import org.wso2.carbon.identity.core.HTTPClientManager;
+import org.wso2.carbon.identity.core.ServiceURL;
+import org.wso2.carbon.identity.core.ServiceURLBuilder;
 import org.wso2.carbon.identity.mgt.endpoint.util.client.ApiException;
 import org.wso2.carbon.identity.mgt.endpoint.util.client.OrganizationDataRetrievalClient;
 import org.wso2.carbon.identity.mgt.endpoint.util.client.model.organization.v1.OrganizationCheckResponse;
@@ -45,7 +47,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,10 +61,14 @@ import static org.mockito.Mockito.when;
 public class OrganizationDataRetrievalClientTest {
 
     private static final String SUPER_TENANT_DOMAIN = "carbon.super";
-    private static final String VALID_JSON_BODY = "{\"organizationHandle\":\"wardrobe\"}";
+    private static final String VALID_JSON_BODY = "{\"orgHandle\":\"wardrobe\"}";
     private static final String MOCK_RESPONSE_JSON = "{\"available\":true}";
     private static final String CHECK_HANDLE_PATH = "/api/server/v1/organizations/check-handle";
-    private static final String CHECK_HANDLE_URL = "https://localhost:9443" + CHECK_HANDLE_PATH;
+    private static final String CHECK_HANDLE_URL = "https://localhost:9443/t/" + SUPER_TENANT_DOMAIN
+            + CHECK_HANDLE_PATH;
+    private static final String CONFIGURED_CONTEXT_URL = "https://localhost:9443/services/";
+    private static final String CONFIGURED_CHECK_HANDLE_URL = "https://localhost:9443/services/t/"
+            + SUPER_TENANT_DOMAIN + CHECK_HANDLE_PATH;
     private static final String APP_NAME = "admin";
     private static final String APP_PASSWORD = "p@ssw0rd";
 
@@ -84,13 +92,13 @@ public class OrganizationDataRetrievalClientTest {
     @BeforeMethod
     public void setUp() throws IOException {
 
-        when(httpClient.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class)))
+        lenient().when(httpClient.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class)))
                 .thenAnswer(invocation -> {
                     HttpClientResponseHandler<?> handler = invocation.getArgument(1);
                     return handler.handleResponse(httpResponse);
                 });
-        when(httpResponse.getCode()).thenReturn(200);
-        when(httpResponse.getEntity()).thenReturn(httpEntity);
+        lenient().when(httpResponse.getCode()).thenReturn(200);
+        lenient().when(httpResponse.getEntity()).thenReturn(httpEntity);
         InputStream inputStream = new ByteArrayInputStream(MOCK_RESPONSE_JSON.getBytes(StandardCharsets.UTF_8));
         lenient().when(httpEntity.getContent()).thenReturn(inputStream);
     }
@@ -103,13 +111,13 @@ public class OrganizationDataRetrievalClientTest {
     @Test
     public void testCheckHandleSuccess() throws Exception {
 
-        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
-                IdentityManagementEndpointUtil.class);
+        try (MockedStatic<ServiceURLBuilder> serviceURLBuilder = mockStatic(ServiceURLBuilder.class);
              MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
              MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
                      IdentityManagementServiceUtil.class)) {
 
-            mockClientDependencies(endpointUtil, httpClientManager, serviceUtil);
+            ServiceURLBuilder urlBuilder = mockUrlBuilderAndHttp(serviceURLBuilder, httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
 
             OrganizationCheckResponse response = organizationDataRetrievalClient.checkHandle(
                     VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
@@ -119,6 +127,8 @@ public class OrganizationDataRetrievalClientTest {
             Assert.assertNotNull(response.getResponse(), "Response body should not be null.");
             Assert.assertTrue(response.getResponse().getBoolean("available"),
                     "Handle availability should match the expected value.");
+
+            verify(urlBuilder).addPath("/t/" + SUPER_TENANT_DOMAIN + CHECK_HANDLE_PATH);
 
             ArgumentCaptor<ClassicHttpRequest> request = ArgumentCaptor.forClass(ClassicHttpRequest.class);
             verify(httpClient).execute(request.capture(), any(HttpClientResponseHandler.class));
@@ -134,20 +144,101 @@ public class OrganizationDataRetrievalClientTest {
     }
 
     /**
-     * Test the organization handle check when the response entity is null.
+     * Test that a configured service context URL is joined with the tenant path using a single slash.
      *
-     * @throws ApiException If an API error occurs.
+     * @throws Exception If an error occurs.
      */
     @Test
-    public void testCheckHandleWithNullEntity() throws ApiException {
+    public void testCheckHandleWithConfiguredContextUrl() throws Exception {
 
-        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
-                IdentityManagementEndpointUtil.class);
+        try (MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
+             MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
+                     IdentityManagementServiceUtil.class)) {
+
+            mockHttpClientManager(httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
+            when(identityManagementServiceUtil.getContextURLFromFile()).thenReturn(CONFIGURED_CONTEXT_URL);
+
+            organizationDataRetrievalClient.checkHandle(VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+
+            ArgumentCaptor<ClassicHttpRequest> request = ArgumentCaptor.forClass(ClassicHttpRequest.class);
+            verify(httpClient).execute(request.capture(), any(HttpClientResponseHandler.class));
+            Assert.assertEquals(request.getValue().getUri().toString(), CONFIGURED_CHECK_HANDLE_URL,
+                    "Configured context URL and tenant path should be joined with a single slash.");
+        }
+    }
+
+    /**
+     * Test that only the organization handle is forwarded to the API, even if the incoming body has more fields.
+     *
+     * @throws Exception If an error occurs.
+     */
+    @Test
+    public void testCheckHandleForwardsOnlyTheHandle() throws Exception {
+
+        try (MockedStatic<ServiceURLBuilder> serviceURLBuilder = mockStatic(ServiceURLBuilder.class);
              MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
              MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
                      IdentityManagementServiceUtil.class)) {
 
-            mockClientDependencies(endpointUtil, httpClientManager, serviceUtil);
+            mockUrlBuilderAndHttp(serviceURLBuilder, httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
+
+            organizationDataRetrievalClient.checkHandle(
+                    "{\"orgHandle\":\"wardrobe\",\"unexpectedField\":\"value\"}", SUPER_TENANT_DOMAIN);
+
+            ArgumentCaptor<ClassicHttpRequest> request = ArgumentCaptor.forClass(ClassicHttpRequest.class);
+            verify(httpClient).execute(request.capture(), any(HttpClientResponseHandler.class));
+            String forwardedBody = new String(request.getValue().getEntity().getContent().readAllBytes(),
+                    StandardCharsets.UTF_8);
+            Assert.assertEquals(forwardedBody, VALID_JSON_BODY,
+                    "Only the organization handle should be forwarded to the API.");
+        }
+    }
+
+    /**
+     * Test that a non-JSON error response keeps the real status code.
+     *
+     * @throws Exception If an error occurs.
+     */
+    @Test
+    public void testCheckHandleWithNonJsonErrorResponse() throws Exception {
+
+        try (MockedStatic<ServiceURLBuilder> serviceURLBuilder = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
+             MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
+                     IdentityManagementServiceUtil.class)) {
+
+            mockUrlBuilderAndHttp(serviceURLBuilder, httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
+            when(httpResponse.getCode()).thenReturn(401);
+            when(httpEntity.getContent()).thenReturn(new ByteArrayInputStream(
+                    "<html>Unauthorized</html>".getBytes(StandardCharsets.UTF_8)));
+
+            OrganizationCheckResponse response = organizationDataRetrievalClient.checkHandle(
+                    VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+
+            Assert.assertEquals(response.getStatusCode(), 401, "Status code should be preserved.");
+            Assert.assertEquals(response.getResponse().length(), 0,
+                    "Response body should be an empty JSON object.");
+        }
+    }
+
+    /**
+     * Test the organization handle check when the response entity is null.
+     *
+     * @throws Exception If an error occurs.
+     */
+    @Test
+    public void testCheckHandleWithNullEntity() throws Exception {
+
+        try (MockedStatic<ServiceURLBuilder> serviceURLBuilder = mockStatic(ServiceURLBuilder.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
+             MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
+                     IdentityManagementServiceUtil.class)) {
+
+            mockUrlBuilderAndHttp(serviceURLBuilder, httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
             when(httpResponse.getEntity()).thenReturn(null);
 
             OrganizationCheckResponse response = organizationDataRetrievalClient.checkHandle(
@@ -155,16 +246,57 @@ public class OrganizationDataRetrievalClientTest {
 
             Assert.assertNotNull(response, "Response should not be null.");
             Assert.assertEquals(response.getStatusCode(), 200, "Status code should be 200.");
-            Assert.assertNotNull(response.getResponse(), "Response body should not be null.");
             Assert.assertEquals(response.getResponse().length(), 0,
                     "Response body should be an empty JSON object.");
         }
     }
 
     /**
+     * Test that missing client credentials throw ApiException instead of a NullPointerException.
+     */
+    @Test
+    public void testCheckHandleWithMissingClientCredentials() {
+
+        try (MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
+                IdentityManagementServiceUtil.class)) {
+
+            mockCredentials(serviceUtil, null);
+
+            try {
+                organizationDataRetrievalClient.checkHandle(VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+                Assert.fail("Expected ApiException for missing client credentials.");
+            } catch (ApiException e) {
+                Assert.assertTrue(e.getMessage().contains("Client authentication credentials are not configured."),
+                        "Unexpected error message: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Test that an empty client password throws ApiException instead of sending an empty credential.
+     */
+    @Test
+    public void testCheckHandleWithEmptyClientPassword() {
+
+        try (MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
+                IdentityManagementServiceUtil.class)) {
+
+            mockCredentials(serviceUtil, new char[0]);
+
+            try {
+                organizationDataRetrievalClient.checkHandle(VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+                Assert.fail("Expected ApiException for an empty client password.");
+            } catch (ApiException e) {
+                Assert.assertTrue(e.getMessage().contains("Client authentication credentials are not configured."),
+                        "Unexpected error message: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
      * Data provider for invalid input scenarios.
      *
-     * @return Test data with null/empty json body and tenant domain combinations.
+     * @return Test data with invalid request bodies and tenant domains.
      */
     @DataProvider(name = "invalidInputProvider")
     public Object[][] invalidInputProvider() {
@@ -172,10 +304,13 @@ public class OrganizationDataRetrievalClientTest {
         return new Object[][]{
                 {null, SUPER_TENANT_DOMAIN},
                 {"", SUPER_TENANT_DOMAIN},
+                {"not-a-json", SUPER_TENANT_DOMAIN},
+                {"{}", SUPER_TENANT_DOMAIN},
+                {"{\"orgHandle\":123}", SUPER_TENANT_DOMAIN},
+                {"{\"orgHandle\":\"\"}", SUPER_TENANT_DOMAIN},
+                {"{\"orgHandle\":\"  \"}", SUPER_TENANT_DOMAIN},
                 {VALID_JSON_BODY, null},
-                {VALID_JSON_BODY, ""},
-                {null, null},
-                {"", ""}
+                {VALID_JSON_BODY, ""}
         };
     }
 
@@ -187,7 +322,7 @@ public class OrganizationDataRetrievalClientTest {
      * @throws ApiException Expected exception for invalid inputs.
      */
     @Test(dataProvider = "invalidInputProvider", expectedExceptions = ApiException.class,
-            expectedExceptionsMessageRegExp = "Missing the.*")
+            expectedExceptionsMessageRegExp = "Missing the.*|Invalid request body.*")
     public void testCheckHandleWithInvalidInputs(String jsonBody, String tenantDomain) throws ApiException {
 
         organizationDataRetrievalClient.checkHandle(jsonBody, tenantDomain);
@@ -196,20 +331,19 @@ public class OrganizationDataRetrievalClientTest {
     /**
      * Test that IOException during HTTP execution throws ApiException.
      *
-     * @throws ApiException Expected exception wrapping the IOException.
-     * @throws IOException  If an I/O error occurs during mock setup.
+     * @throws Exception Expected exception wrapping the IOException.
      */
     @Test(expectedExceptions = ApiException.class,
             expectedExceptionsMessageRegExp = "Error while invoking organization handle check request.")
-    public void testCheckHandleIOException() throws ApiException, IOException {
+    public void testCheckHandleIOException() throws Exception {
 
-        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
-                IdentityManagementEndpointUtil.class);
+        try (MockedStatic<ServiceURLBuilder> serviceURLBuilder = mockStatic(ServiceURLBuilder.class);
              MockedStatic<HTTPClientManager> httpClientManager = mockStatic(HTTPClientManager.class);
              MockedStatic<IdentityManagementServiceUtil> serviceUtil = mockStatic(
                      IdentityManagementServiceUtil.class)) {
 
-            mockClientDependencies(endpointUtil, httpClientManager, serviceUtil);
+            mockUrlBuilderAndHttp(serviceURLBuilder, httpClientManager);
+            mockCredentials(serviceUtil, APP_PASSWORD.toCharArray());
             when(httpClient.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class)))
                     .thenThrow(new IOException("Connection refused"));
 
@@ -217,27 +351,33 @@ public class OrganizationDataRetrievalClientTest {
         }
     }
 
-    /**
-     * Mock the dependencies used by OrganizationDataRetrievalClient.
-     *
-     * @param endpointUtil      Mocked IdentityManagementEndpointUtil.
-     * @param httpClientManager Mocked HTTPClientManager.
-     * @param serviceUtil       Mocked IdentityManagementServiceUtil.
-     */
-    private void mockClientDependencies(MockedStatic<IdentityManagementEndpointUtil> endpointUtil,
-                                        MockedStatic<HTTPClientManager> httpClientManager,
-                                        MockedStatic<IdentityManagementServiceUtil> serviceUtil) {
+    private ServiceURLBuilder mockUrlBuilderAndHttp(MockedStatic<ServiceURLBuilder> serviceURLBuilder,
+                                                    MockedStatic<HTTPClientManager> httpClientManager)
+            throws Exception {
 
-        endpointUtil.when(() -> IdentityManagementEndpointUtil.getBasePath(
-                        SUPER_TENANT_DOMAIN, CHECK_HANDLE_PATH, true, false))
-                .thenReturn(CHECK_HANDLE_URL);
-        serviceUtil.when(IdentityManagementServiceUtil::getInstance).thenReturn(identityManagementServiceUtil);
-        when(identityManagementServiceUtil.getAppName()).thenReturn(APP_NAME);
-        when(identityManagementServiceUtil.getAppPassword()).thenReturn(APP_PASSWORD.toCharArray());
+        ServiceURLBuilder builder = mock(ServiceURLBuilder.class);
+        ServiceURL serviceURL = mock(ServiceURL.class);
+        serviceURLBuilder.when(ServiceURLBuilder::create).thenReturn(builder);
+        when(builder.addPath(anyString())).thenReturn(builder);
+        when(builder.build(any())).thenReturn(serviceURL);
+        when(serviceURL.getAbsoluteInternalURL()).thenReturn(CHECK_HANDLE_URL);
+        mockHttpClientManager(httpClientManager);
+        return builder;
+    }
+
+    private void mockHttpClientManager(MockedStatic<HTTPClientManager> httpClientManager) {
+
         httpClientManager.when(() -> HTTPClientManager.executeWithHttpClient(any()))
                 .thenAnswer(invocation -> {
                     HTTPClientManager.HttpClientOperation<?, ?> operation = invocation.getArgument(0);
                     return operation.execute(httpClient);
                 });
+    }
+
+    private void mockCredentials(MockedStatic<IdentityManagementServiceUtil> serviceUtil, char[] appPassword) {
+
+        serviceUtil.when(IdentityManagementServiceUtil::getInstance).thenReturn(identityManagementServiceUtil);
+        lenient().when(identityManagementServiceUtil.getAppName()).thenReturn(APP_NAME);
+        lenient().when(identityManagementServiceUtil.getAppPassword()).thenReturn(appPassword);
     }
 }

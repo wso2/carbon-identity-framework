@@ -31,8 +31,11 @@ import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkConstants;
 import org.wso2.carbon.identity.core.HTTPClientManager;
-import org.wso2.carbon.identity.mgt.endpoint.util.IdentityManagementEndpointUtil;
+import org.wso2.carbon.identity.core.ServiceURLBuilder;
+import org.wso2.carbon.identity.core.URLBuilderException;
+import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.mgt.endpoint.util.IdentityManagementServiceUtil;
 import org.wso2.carbon.identity.mgt.endpoint.util.client.model.organization.v1.OrganizationCheckResponse;
 
@@ -50,32 +53,39 @@ public class OrganizationDataRetrievalClient {
 
     private static final String CHECK_HANDLE_API_PATH = "/api/server/v1/organizations/check-handle";
     private static final String CLIENT_AUTH_TYPE = "Client";
+    private static final String ORGANIZATION_HANDLE = "orgHandle";
     private static final Log LOG = LogFactory.getLog(OrganizationDataRetrievalClient.class);
 
     /**
      * Check whether the given organization handle is available by invoking the Organization Management API.
      *
-     * @param jsonBody     The JSON body to be sent in the request.
-     * @param tenantDomain The tenant domain for which the handle availability is checked.
+     * @param jsonBody     The request body containing the organization handle.
+     * @param tenantDomain The tenant domain of the current request.
      * @return OrganizationCheckResponse containing the status code and response body from the API.
      * @throws ApiException If there is an error during API invocation or if input validation fails.
      */
     public OrganizationCheckResponse checkHandle(String jsonBody, String tenantDomain) throws ApiException {
 
-        validateInputs(jsonBody, tenantDomain);
+        String organizationHandle = extractOrganizationHandle(jsonBody);
+        validateTenantDomain(tenantDomain);
+        String authorizationHeader = buildClientAuthorizationHeader();
+
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("Invoking organization handle check API for tenant: " + tenantDomain + ".");
+        }
 
         return HTTPClientManager.executeWithHttpClient(httpClient -> {
             try {
-                String path = IdentityManagementEndpointUtil.getBasePath(tenantDomain, CHECK_HANDLE_API_PATH,
-                        true, false);
+                String path = buildCheckHandleUrl(tenantDomain);
                 HttpPost postRequest = new HttpPost(path);
-                postRequest.setHeader(HttpHeaders.AUTHORIZATION, buildClientAuthorizationHeader());
-                postRequest.setEntity(new StringEntity(jsonBody,
+                postRequest.setHeader(HttpHeaders.AUTHORIZATION, authorizationHeader);
+                JSONObject requestBody = new JSONObject();
+                requestBody.put(ORGANIZATION_HANDLE, organizationHandle);
+                postRequest.setEntity(new StringEntity(requestBody.toString(),
                         ContentType.create(HTTPConstants.MEDIA_TYPE_APPLICATION_JSON, StandardCharsets.UTF_8)));
                 return execute(httpClient, postRequest);
-            } catch (JSONException | IOException e) {
-                LOG.error("Error while invoking organization handle check request.", e);
-                throw new ApiException("Error while invoking organization handle check request.");
+            } catch (JSONException | IOException | IllegalArgumentException e) {
+                throw new ApiException("Error while invoking organization handle check request.", e, 0, null, null);
             }
         });
     }
@@ -86,6 +96,9 @@ public class OrganizationDataRetrievalClient {
         request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.toString());
         return httpClient.execute(request, response -> {
             int statusCode = response.getCode();
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Organization handle check API responded with status code: " + statusCode + ".");
+            }
             HttpEntity entity = response.getEntity();
 
             if (entity == null) {
@@ -97,39 +110,97 @@ public class OrganizationDataRetrievalClient {
                 if (StringUtils.isBlank(content)) {
                     return new OrganizationCheckResponse(statusCode, new JSONObject());
                 }
-                return new OrganizationCheckResponse(statusCode, new JSONObject(content));
+                try {
+                    return new OrganizationCheckResponse(statusCode, new JSONObject(content));
+                } catch (JSONException e) {
+                    // The API can return a non-JSON error page. Keep the real status code so the caller can
+                    // react to it instead of reporting a generic server error.
+                    if (LOG.isDebugEnabled()) {
+                        LOG.debug("Non-JSON organization handle check response received with status code: "
+                                + statusCode + ".");
+                    }
+                    return new OrganizationCheckResponse(statusCode, new JSONObject());
+                }
             }
         });
     }
 
     /**
-     * Build the client authentication header used to invoke the check-handle API.
+     * Build the check-handle API URL in the tenant perspective so the call is not routed through an organization
+     * perspective even when an organization context is set in the current thread.
      *
-     * @return Authorization header value in the form "Client base64(appName:appPassword)".
+     * @param tenantDomain Tenant domain of the current request.
+     * @return Tenant perspective URL of the check-handle API.
+     * @throws ApiException If the URL cannot be built.
      */
-    private String buildClientAuthorizationHeader() {
+    private String buildCheckHandleUrl(String tenantDomain) throws ApiException {
 
-        IdentityManagementServiceUtil serviceUtil = IdentityManagementServiceUtil.getInstance();
-        String clientCredentials = serviceUtil.getAppName() + ":" + String.valueOf(serviceUtil.getAppPassword());
-        return CLIENT_AUTH_TYPE + " " + Base64.getEncoder()
-                .encodeToString(clientCredentials.getBytes(StandardCharsets.UTF_8));
+        String tenantPath = FrameworkConstants.TENANT_CONTEXT_PREFIX + tenantDomain + CHECK_HANDLE_API_PATH;
+        String contextURL = IdentityManagementServiceUtil.getInstance().getContextURLFromFile();
+        if (StringUtils.isNotBlank(contextURL)) {
+            return StringUtils.removeEnd(contextURL, "/") + tenantPath;
+        }
+
+        try {
+            return ServiceURLBuilder.create().addPath(tenantPath).build(IdentityUtil.getHostName())
+                    .getAbsoluteInternalURL();
+        } catch (URLBuilderException e) {
+            throw new ApiException("Error while building the organization handle check API URL.", e, 0, null, null);
+        }
     }
 
-    private void validateInputs(String jsonBody, String tenantDomain) throws ApiException {
+    private String extractOrganizationHandle(String jsonBody) throws ApiException {
 
         if (StringUtils.isBlank(jsonBody)) {
             throw new ApiException(HttpServletResponse.SC_BAD_REQUEST,
                     "Missing the request body when checking the organization handle.");
         }
 
-        validateTenantDomain(tenantDomain, "checking the organization handle");
+        try {
+            Object organizationHandle = new JSONObject(jsonBody).opt(ORGANIZATION_HANDLE);
+            if (!(organizationHandle instanceof String handleValue) || StringUtils.isBlank(handleValue)) {
+                throw new ApiException(HttpServletResponse.SC_BAD_REQUEST,
+                        "Missing the required parameter 'orgHandle' when checking the organization handle.");
+            }
+            return handleValue;
+        } catch (JSONException e) {
+            throw new ApiException(HttpServletResponse.SC_BAD_REQUEST,
+                    "Invalid request body when checking the organization handle.");
+        }
     }
 
-    private void validateTenantDomain(String tenantDomain, String operation) throws ApiException {
+    /**
+     * Validate the tenant domain of the current request.
+     *
+     * @param tenantDomain Tenant domain of the current request.
+     * @throws ApiException If the tenant domain is blank.
+     */
+    private void validateTenantDomain(String tenantDomain) throws ApiException {
 
         if (StringUtils.isBlank(tenantDomain)) {
             throw new ApiException(HttpServletResponse.SC_BAD_REQUEST,
-                    "Missing the required parameter 'tenantDomain' when " + operation + ".");
+                    "Missing the required parameter 'tenantDomain' when checking the organization handle.");
         }
+    }
+
+    /**
+     * Build the client authentication header used to invoke the check-handle API.
+     *
+     * @return Authorization header value in the form "Client base64(appName:appPassword)".
+     * @throws ApiException If the client authentication credentials are not configured.
+     */
+    private String buildClientAuthorizationHeader() throws ApiException {
+
+        IdentityManagementServiceUtil serviceUtil = IdentityManagementServiceUtil.getInstance();
+        String appName = serviceUtil.getAppName();
+        char[] appPassword = serviceUtil.getAppPassword();
+        if (StringUtils.isBlank(appName) || appPassword == null || appPassword.length == 0) {
+            throw new ApiException(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                    "Client authentication credentials are not configured.");
+        }
+
+        String clientCredentials = appName + ":" + String.valueOf(appPassword);
+        return CLIENT_AUTH_TYPE + " " + Base64.getEncoder()
+                .encodeToString(clientCredentials.getBytes(StandardCharsets.UTF_8));
     }
 }
