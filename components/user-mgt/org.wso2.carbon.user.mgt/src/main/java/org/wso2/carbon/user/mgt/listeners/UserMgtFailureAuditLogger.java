@@ -29,9 +29,12 @@ import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 import org.wso2.carbon.identity.core.AbstractIdentityUserMgtFailureEventListener;
 import org.wso2.carbon.user.api.Permission;
 import org.wso2.carbon.user.core.UserStoreManager;
+import org.wso2.carbon.user.core.common.LoginIdentifier;
 import org.wso2.carbon.user.mgt.listeners.utils.ListenerUtils;
 
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.wso2.carbon.user.mgt.listeners.utils.ListenerUtils.getInitiator;
 import static org.wso2.carbon.user.mgt.listeners.utils.ListenerUtils.getTargetForAuditLog;
@@ -54,10 +57,43 @@ public class UserMgtFailureAuditLogger extends AbstractIdentityUserMgtFailureEve
             UserStoreManager userStoreManager) {
 
         errorMessage = getErrorMessageWithMaskedUsername(errorMessage, userName);
+        // The username is the unauthenticated login input, so line breaks are replaced to prevent log forging.
+        String targetUserName = StringUtils.replaceChars(userName, "\r\n", "__");
         audit.warn(createAuditMessage(ListenerUtils.AUTHENTICATION_ACTION, getTargetForAuditLog
-                (LoggerUtils.isLogMaskingEnable ? LoggerUtils.getMaskedContent(userName) : userName,
+                (LoggerUtils.isLogMaskingEnable ? LoggerUtils.getMaskedContent(targetUserName) : targetUserName,
                 userStoreManager), null, errorCode, errorMessage));
         return true;
+    }
+
+    @Override
+    public boolean onAuthenticateFailureWithID(String errorCode, String errorMessage, String userID,
+            Object credential, UserStoreManager userStoreManager) {
+
+        audit.warn(createAuditMessage(ListenerUtils.AUTHENTICATION_ACTION, userID, null, errorCode, errorMessage));
+        return true;
+    }
+
+    @Override
+    public boolean onAuthenticateFailureWithID(String errorCode, String errorMessage, String preferredUserNameClaim,
+            String preferredUserNameValue, Object credential, UserStoreManager userStoreManager) {
+
+        return onAuthenticateFailure(errorCode, errorMessage, preferredUserNameValue, credential, userStoreManager);
+    }
+
+    @Override
+    public boolean onAuthenticateFailureWithID(String errorCode, String errorMessage,
+            List<LoginIdentifier> loginIdentifiers, Object credential, UserStoreManager userStoreManager) {
+
+        if (loginIdentifiers == null) {
+            return onAuthenticateFailure(errorCode, errorMessage, null, credential, userStoreManager);
+        }
+        // The error message can contain any of the login values, so each of them is masked separately.
+        for (LoginIdentifier loginIdentifier : loginIdentifiers) {
+            errorMessage = getErrorMessageWithMaskedUsername(errorMessage, loginIdentifier.getLoginValue());
+        }
+        String loginValues = loginIdentifiers.stream().map(LoginIdentifier::getLoginValue)
+                .collect(Collectors.joining(","));
+        return onAuthenticateFailure(errorCode, errorMessage, loginValues, credential, userStoreManager);
     }
 
     @Override
