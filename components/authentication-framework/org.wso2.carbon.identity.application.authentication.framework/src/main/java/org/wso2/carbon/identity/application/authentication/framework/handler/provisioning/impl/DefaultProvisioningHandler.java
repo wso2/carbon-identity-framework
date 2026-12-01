@@ -309,8 +309,14 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
                         if (newClaimValue == null) {
                             continue;
                         }
-                        if (newClaimValue.equals(claim.getValue()) || isMultiValuedClaimValueUnchanged(claimUri,
-                                newClaimValue, claim.getValue(), userStoreDomain, tenantDomain)) {
+                        if (newClaimValue.equals(claim.getValue())) {
+                            userClaims.remove(claimUri);
+                        } else if (isMultiValuedClaimValueUnchanged(claimUri, newClaimValue, claim.getValue(),
+                                userStoreDomain, tenantDomain)) {
+                            if (log.isDebugEnabled()) {
+                                log.debug("Multi-valued claim: " + claimUri + " has the same values in a different "
+                                        + "order. Skipping the claim update.");
+                            }
                             userClaims.remove(claimUri);
                         }
                     }
@@ -854,6 +860,10 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
         ClaimMetadataManagementService claimMetadataManagementService =
                 FrameworkServiceDataHolder.getInstance().getClaimMetadataManagementService();
         if (claimMetadataManagementService == null) {
+            if (log.isDebugEnabled()) {
+                log.debug("ClaimMetadataManagementService is not available. Claim: " + claimUri
+                        + " is treated as single-valued and will be updated.");
+            }
             return false;
         }
         try {
