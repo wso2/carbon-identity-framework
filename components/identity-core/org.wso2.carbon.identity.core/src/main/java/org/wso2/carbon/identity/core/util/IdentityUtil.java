@@ -1648,6 +1648,19 @@ public class IdentityUtil {
     }
 
     /**
+     * Check whether the server runs as a multi-tenant SaaS deployment, in which tenants configure their own
+     * third-party resources (e.g. action endpoints, email providers and SMS providers). In such a deployment, failures
+     * of those tenant configured resources are not server faults, and are reported through diagnostic logs rather than
+     * as server errors.
+     *
+     * @return true if the server runs as a SaaS deployment.
+     */
+    public static boolean isSaaSDeployment() {
+
+        return Boolean.parseBoolean(IdentityUtil.getProperty(IdentityCoreConstants.IS_SAAS_DEPLOYMENT));
+    }
+
+    /**
      * Check whether child organization subscriptions are enabled for webhooks. Declared rather than probed,
      * because the feature needs a database migration an operator has to apply first.
      *

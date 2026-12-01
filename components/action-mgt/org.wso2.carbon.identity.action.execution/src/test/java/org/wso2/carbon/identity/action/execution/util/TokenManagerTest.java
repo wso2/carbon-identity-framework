@@ -23,6 +23,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionEndpointException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.internal.component.ActionExecutionServiceComponentHolder;
 import org.wso2.carbon.identity.action.execution.internal.util.TokenManager;
@@ -51,6 +52,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.fail;
 
 /**
  * Unit tests for {@link TokenManager}, the OAuth2 client-credential token retrieval helper.
@@ -167,7 +170,7 @@ public class TokenManagerTest {
         verify(tokenAcquirerService).getNewAccessToken((String) null);
     }
 
-    @Test(expectedExceptions = ActionExecutionException.class,
+    @Test(expectedExceptions = ActionExecutionEndpointException.class,
             expectedExceptionsMessageRegExp = "Error occurred while retrieving access token for actions.")
     public void testGetNewAccessTokenWrapsTokenHandlerException() throws Exception {
 
@@ -183,7 +186,7 @@ public class TokenManagerTest {
         tokenManager.getNewAccessToken(ACTION_ID, authentication, null);
     }
 
-    @Test(expectedExceptions = ActionExecutionException.class,
+    @Test(expectedExceptions = ActionExecutionEndpointException.class,
             expectedExceptionsMessageRegExp = "Error occurred while retrieving access token for actions.")
     public void testGetNewAccessTokenThrowsWhenStatusIsNotSuccess() throws Exception {
 
@@ -197,6 +200,26 @@ public class TokenManagerTest {
         when(tokenAcquirerService.getNewAccessToken(any())).thenReturn(result);
 
         tokenManager.getNewAccessToken(ACTION_ID, authentication, null);
+    }
+
+    @Test
+    public void testGetNewAccessTokenWithUninitializedTokenRequestIsNotAnEndpointFailure() throws Exception {
+
+        Authentication authentication = mock(Authentication.class);
+        when(authentication.getType()).thenReturn(Authentication.Type.CLIENT_CREDENTIAL);
+        when(authentication.getPropertiesWithDecryptedValues(ACTION_ID)).thenReturn(
+                clientCredentialProperties("c", "s", "http://t", null));
+
+        when(tokenAcquirerService.getNewAccessToken(any()))
+                .thenThrow(new TokenHandlerException(ErrorMessage.ERROR_CODE_UNINITIALIZED_TOKEN_REQUEST, null));
+
+        try {
+            tokenManager.getNewAccessToken(ACTION_ID, authentication, null);
+            fail("Expected an ActionExecutionException.");
+        } catch (ActionExecutionException e) {
+            assertFalse(e instanceof ActionExecutionEndpointException,
+                    "An internal failure must not be reported as an endpoint failure.");
+        }
     }
 
     @Test(expectedExceptions = ActionExecutionException.class,

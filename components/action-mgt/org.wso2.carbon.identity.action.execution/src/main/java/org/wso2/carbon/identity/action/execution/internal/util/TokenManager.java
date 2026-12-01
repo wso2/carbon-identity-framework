@@ -21,12 +21,14 @@ package org.wso2.carbon.identity.action.execution.internal.util;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionEndpointException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.management.api.exception.ActionMgtException;
 import org.wso2.carbon.identity.action.management.api.model.AuthProperty;
 import org.wso2.carbon.identity.action.management.api.model.Authentication;
 import org.wso2.carbon.identity.external.api.client.api.exception.APIClientConfigException;
 import org.wso2.carbon.identity.external.api.client.api.model.APIClientConfig;
+import org.wso2.carbon.identity.external.api.token.handler.api.constant.ErrorMessageConstant.ErrorMessage;
 import org.wso2.carbon.identity.external.api.token.handler.api.exception.TokenHandlerException;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.GrantContext;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenInvocationResult;
@@ -99,17 +101,22 @@ public class TokenManager {
         try {
             tokenInvocationResult = tokenAcquirerService.getNewAccessToken(refreshToken);
         } catch (TokenHandlerException e) {
-            throw new ActionExecutionException("Error occurred while retrieving access token for actions.", e);
+            if (ErrorMessage.ERROR_CODE_UNINITIALIZED_TOKEN_REQUEST.getCode().equals(e.getErrorCode())) {
+                throw new ActionExecutionException("Error occurred while retrieving access token for actions.", e);
+            }
+            // The token endpoint configured for the action could not be called or returned an unexpected response.
+            throw new ActionExecutionEndpointException("Error occurred while retrieving access token for actions.",
+                    e);
         }
 
         if (tokenInvocationResult.getStatus() != TokenInvocationResult.Status.SUCCESS) {
-            throw new ActionExecutionException("Error occurred while retrieving access token for actions.");
+            throw new ActionExecutionEndpointException("Error occurred while retrieving access token for actions.");
         }
 
         String newAccessToken = tokenInvocationResult.getTokenResponse().getAccessToken();
         String newRefreshToken = tokenInvocationResult.getTokenResponse().getRefreshToken();
         if (newAccessToken == null) {
-            throw new ActionExecutionException(
+            throw new ActionExecutionEndpointException(
                     "Token response did not contain an access token for action: " + actionId);
         }
 

@@ -2686,6 +2686,12 @@
         <EnableCrossTenantOperations>false</EnableCrossTenantOperations>
     </SaaS>
 
+    <!--
+        Set to 'true' when the server runs as a multi-tenant SaaS deployment, in which tenants configure their own
+        third-party resources. Failures of those resources are then reported through diagnostic logs.
+    -->
+    <IsSaaSDeployment>false</IsSaaSDeployment>
+
     <TenantContextsToRewrite>
         <WebApp>
             <Context>/api/identity/user/v1.0/</Context>
