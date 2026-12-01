@@ -38,6 +38,10 @@ import org.wso2.carbon.identity.application.authentication.framework.util.Framew
 import org.wso2.carbon.identity.application.common.model.User;
 import org.wso2.carbon.identity.application.common.util.IdentityApplicationConstants;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
+import org.wso2.carbon.identity.claim.metadata.mgt.ClaimMetadataManagementService;
+import org.wso2.carbon.identity.claim.metadata.mgt.exception.ClaimMetadataException;
+import org.wso2.carbon.identity.claim.metadata.mgt.model.LocalClaim;
+import org.wso2.carbon.identity.claim.metadata.mgt.util.ClaimConstants;
 import org.wso2.carbon.identity.core.context.IdentityContext;
 import org.wso2.carbon.identity.core.context.model.Flow;
 import org.wso2.carbon.identity.core.util.IdentityConfigParser;
@@ -71,8 +75,10 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.wso2.carbon.identity.application.authentication.framework.util.FrameworkConstants.ALLOW_ASSOCIATING_TO_EXISTING_USER;
@@ -298,9 +304,14 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
                     }
                     // If claim is not modified, remove it from userClaims to avoid unnecessary updates.
                     for (Claim claim : existingUserClaimList) {
-                        if (userClaims.containsKey(claim.getClaimUri()) &&
-                                userClaims.get(claim.getClaimUri()).equals(claim.getValue())) {
-                            userClaims.remove(claim.getClaimUri());
+                        String claimUri = claim.getClaimUri();
+                        String newClaimValue = userClaims.get(claimUri);
+                        if (newClaimValue == null) {
+                            continue;
+                        }
+                        if (newClaimValue.equals(claim.getValue()) || isMultiValuedClaimValueUnchanged(claimUri,
+                                newClaimValue, claim.getValue(), userStoreDomain, tenantDomain)) {
+                            userClaims.remove(claimUri);
                         }
                     }
                 }
@@ -793,6 +804,68 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
             return roleManagementService.getRoleIdByName(everyoneRoleName, ORGANIZATION, organizationId, tenantDomain);
         } catch (IdentityRoleManagementException | UserStoreException e) {
             throw new FrameworkException("Error while retrieving role id for everyone role", e);
+        }
+    }
+
+    /**
+     * Check whether a multi-valued claim received from the IdP has the same values as the stored claim, in any order.
+     * Only claims marked as multi-valued in the claim metadata are compared this way.
+     *
+     * @param claimUri           Local claim URI.
+     * @param newClaimValue      Claim value received from the IdP.
+     * @param existingClaimValue Claim value stored for the user.
+     * @param userStoreDomain    User store domain of the provisioned user.
+     * @param tenantDomain       Tenant domain.
+     * @return True if the claim is multi-valued and both values hold the same values.
+     */
+    private boolean isMultiValuedClaimValueUnchanged(String claimUri, String newClaimValue, String existingClaimValue,
+                                                     String userStoreDomain, String tenantDomain) {
+
+        if (StringUtils.isEmpty(existingClaimValue)) {
+            return false;
+        }
+        String multiAttributeSeparator = FrameworkUtils.getMultiAttributeSeparator(userStoreDomain);
+        // Values that differ and do not both hold more than one value cannot be a reordering of each other.
+        if (StringUtils.isEmpty(multiAttributeSeparator) || !newClaimValue.contains(multiAttributeSeparator)
+                || !existingClaimValue.contains(multiAttributeSeparator)) {
+            return false;
+        }
+        if (!isMultiValuedClaim(claimUri, tenantDomain)) {
+            return false;
+        }
+        List<String> newClaimValues = new ArrayList<>(
+                Arrays.asList(newClaimValue.split(Pattern.quote(multiAttributeSeparator))));
+        List<String> existingClaimValues = new ArrayList<>(
+                Arrays.asList(existingClaimValue.split(Pattern.quote(multiAttributeSeparator))));
+        Collections.sort(newClaimValues);
+        Collections.sort(existingClaimValues);
+        return newClaimValues.equals(existingClaimValues);
+    }
+
+    /**
+     * Check whether the given local claim is marked as multi-valued in the claim metadata.
+     *
+     * @param claimUri     Local claim URI.
+     * @param tenantDomain Tenant domain.
+     * @return True if the claim is multi-valued. False if it is not, or if the claim metadata cannot be read.
+     */
+    private boolean isMultiValuedClaim(String claimUri, String tenantDomain) {
+
+        ClaimMetadataManagementService claimMetadataManagementService =
+                FrameworkServiceDataHolder.getInstance().getClaimMetadataManagementService();
+        if (claimMetadataManagementService == null) {
+            return false;
+        }
+        try {
+            Optional<LocalClaim> localClaim = claimMetadataManagementService.getLocalClaim(claimUri, tenantDomain);
+            return localClaim.isPresent() && Boolean.parseBoolean(
+                    localClaim.get().getClaimProperty(ClaimConstants.MULTI_VALUED_PROPERTY));
+        } catch (ClaimMetadataException e) {
+            if (log.isDebugEnabled()) {
+                log.debug("Error while reading the claim metadata of claim: " + claimUri + " in tenant: "
+                        + tenantDomain + ". The claim is treated as single-valued.", e);
+            }
+            return false;
         }
     }
 
