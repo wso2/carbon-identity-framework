@@ -822,22 +822,21 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
      * @param existingClaimValue Claim value stored for the user.
      * @param userStoreDomain    User store domain of the provisioned user.
      * @param tenantDomain       Tenant domain.
-     * @return True if the claim is multi-valued and both values hold the same values.
+     * @return True if the claim is multi-valued and both values hold the same values. False if the claim is not
+     * multi-valued.
      */
     private boolean isMultiValuedClaimValueUnchanged(String claimUri, String newClaimValue, String existingClaimValue,
                                                      String userStoreDomain, String tenantDomain) {
 
-        if (StringUtils.isEmpty(existingClaimValue)) {
-            return false;
-        }
-        String multiAttributeSeparator = FrameworkUtils.getMultiAttributeSeparator(userStoreDomain);
-        // Values that differ and do not both hold more than one value cannot be a reordering of each other.
-        if (StringUtils.isEmpty(multiAttributeSeparator) || !newClaimValue.contains(multiAttributeSeparator)
-                || !existingClaimValue.contains(multiAttributeSeparator)) {
-            return false;
-        }
         if (!isMultiValuedClaim(claimUri, tenantDomain)) {
             return false;
+        }
+        if (StringUtils.isEmpty(newClaimValue) || StringUtils.isEmpty(existingClaimValue)) {
+            return StringUtils.isEmpty(newClaimValue) && StringUtils.isEmpty(existingClaimValue);
+        }
+        String multiAttributeSeparator = FrameworkUtils.getMultiAttributeSeparator(userStoreDomain);
+        if (StringUtils.isEmpty(multiAttributeSeparator)) {
+            return newClaimValue.equals(existingClaimValue);
         }
         List<String> newClaimValues = new ArrayList<>(
                 Arrays.asList(newClaimValue.split(Pattern.quote(multiAttributeSeparator))));

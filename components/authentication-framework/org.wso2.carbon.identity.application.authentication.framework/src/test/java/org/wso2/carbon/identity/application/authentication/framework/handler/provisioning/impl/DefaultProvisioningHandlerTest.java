@@ -51,6 +51,7 @@ import org.wso2.carbon.user.core.claim.Claim;
 import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.tenant.TenantManager;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -983,6 +984,10 @@ public class DefaultProvisioningHandlerTest {
                 {emails, "a@x.com,b@x.com", "b@x.com,a@x.com", true, false, null},
                 // Multi-valued claim with a changed value: written.
                 {emails, "a@x.com,b@x.com", "a@x.com,c@x.com", true, false, "a@x.com,c@x.com"},
+                // Multi-valued claim that changes from one value to many: written.
+                {emails, "a@x.com", "a@x.com,b@x.com", true, false, "a@x.com,b@x.com"},
+                // Multi-valued claim that changes from many values to one: written.
+                {emails, "a@x.com,b@x.com", "a@x.com", true, false, "a@x.com"},
                 // Claim not marked multi-valued, reordered parts: written.
                 {address, "Main St,Colombo", "Colombo,Main St", false, false, "Colombo,Main St"},
                 // Claim metadata cannot be read, reordered parts: written.
@@ -1042,6 +1047,54 @@ public class DefaultProvisioningHandlerTest {
                 verify(mockUserStoreManager).setUserClaimValues(subject,
                         Collections.singletonMap(claimUri, expectedWrittenValue), null);
             }
+        } finally {
+            FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(null);
+        }
+    }
+
+    @DataProvider(name = "multiValuedClaimValueUnchangedProvider")
+    public Object[][] getMultiValuedClaimValueUnchangedData() {
+
+        return new Object[][]{
+                // Same single value.
+                {"a@x.com", "a@x.com", true, true},
+                // Same values in a different order.
+                {"b@x.com,a@x.com", "a@x.com,b@x.com", true, true},
+                // Both values empty.
+                {"", null, true, true},
+                // Only one value empty.
+                {null, "a@x.com", true, false},
+                {"a@x.com", "", true, false},
+                // One value against many values.
+                {"a@x.com", "a@x.com,b@x.com", true, false},
+                {"a@x.com,b@x.com", "a@x.com", true, false},
+                // Different values.
+                {"a@x.com,c@x.com", "a@x.com,b@x.com", true, false},
+                // Claim not marked multi-valued.
+                {"b@x.com,a@x.com", "a@x.com,b@x.com", false, false},
+        };
+    }
+
+    @Test(dataProvider = "multiValuedClaimValueUnchangedProvider")
+    public void testIsMultiValuedClaimValueUnchanged(String newClaimValue, String existingClaimValue,
+                                                     boolean multiValued, boolean expected) throws Exception {
+
+        String claimUri = "http://wso2.org/claims/emailAddresses";
+        String tenantDomain = "carbon.super";
+        ClaimMetadataManagementService claimMetadataService = mock(ClaimMetadataManagementService.class);
+        Map<String, String> claimProperties = new HashMap<>();
+        claimProperties.put(ClaimConstants.MULTI_VALUED_PROPERTY, String.valueOf(multiValued));
+        when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
+                .thenReturn(Optional.of(new LocalClaim(claimUri, new ArrayList<>(), claimProperties)));
+        FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(claimMetadataService);
+
+        Method method = DefaultProvisioningHandler.class.getDeclaredMethod("isMultiValuedClaimValueUnchanged",
+                String.class, String.class, String.class, String.class, String.class);
+        method.setAccessible(true);
+        try (MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class)) {
+            frameworkUtils.when(() -> FrameworkUtils.getMultiAttributeSeparator(anyString())).thenReturn(",");
+            assertEquals(method.invoke(provisioningHandler, claimUri, newClaimValue, existingClaimValue, "PRIMARY",
+                    tenantDomain), expected);
         } finally {
             FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(null);
         }
