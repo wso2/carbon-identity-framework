@@ -2947,6 +2947,30 @@
             </Read>
         </Scopes>
     </APIResourceCollection>
+    <APIResourceCollection name="verifiableCredentials" displayName="Verifiable Credentials" type="tenant">
+        <Scopes>
+            <Feature>
+                <Scope name="console:vc_templates"/>
+                <Scope name="console:vc_templates_view"/>
+                <Scope name="console:vc_templates_edit"/>
+                <Scope name="console:vc_templates_create"/>
+                <Scope name="console:vc_templates_update"/>
+                <Scope name="console:vc_templates_delete"/>
+            </Feature>
+            <Update>
+                <Scope name="internal_vc_template_update"/>
+            </Update>
+            <Delete>
+                <Scope name="internal_vc_template_delete"/>
+            </Delete>
+            <Create>
+                <Scope name="internal_vc_template_create"/>
+            </Create>
+            <Read>
+                <Scope name="internal_vc_template_view"/>
+            </Read>
+        </Scopes>
+    </APIResourceCollection>
     {% endif %}
     {% if customer_data_service.enable is sameas true %}
     <!-- Customer Data Service API resource collections. Added when [customer_data_service] enable = true. -->
