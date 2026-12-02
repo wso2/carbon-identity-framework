@@ -203,6 +203,21 @@ public interface RoleManagementService {
     }
 
     /**
+     * Get the count of users of the roles matching the given filter.
+     *
+     * @param filter          Role filter.
+     * @param tenantDomain    Tenant domain.
+     * @param userStoreDomain User store domain.
+     * @return Count of users.
+     * @throws IdentityRoleManagementException IdentityRoleManagementException.
+     */
+    default int getUserCountOfRoles(String filter, String tenantDomain, String userStoreDomain)
+            throws IdentityRoleManagementException {
+
+        throw new NotImplementedException("getUserCountOfRoles method is not implemented");
+    }
+
+    /**
      * Update the list of users in the given role.
      *
      * @param roleId            Role ID.
