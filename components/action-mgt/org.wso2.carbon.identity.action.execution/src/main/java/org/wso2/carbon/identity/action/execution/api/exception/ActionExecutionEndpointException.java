@@ -19,9 +19,7 @@
 package org.wso2.carbon.identity.action.execution.api.exception;
 
 /**
- * Exception thrown when the external endpoint configured for an action fails, i.e. the action endpoint or the token
- * endpoint used to authenticate to it is unreachable, times out, or returns a response that does not follow the
- * action contract. Such a failure is caused by a resource outside the server, not by the server itself.
+ * Exception thrown when an endpoint configured for an action fails or returns an unexpected response.
  */
 public class ActionExecutionEndpointException extends ActionExecutionException {
 

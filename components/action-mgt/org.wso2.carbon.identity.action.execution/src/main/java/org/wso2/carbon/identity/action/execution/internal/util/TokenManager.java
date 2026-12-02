@@ -104,7 +104,6 @@ public class TokenManager {
             if (ErrorMessage.ERROR_CODE_UNINITIALIZED_TOKEN_REQUEST.getCode().equals(e.getErrorCode())) {
                 throw new ActionExecutionException("Error occurred while retrieving access token for actions.", e);
             }
-            // The token endpoint configured for the action could not be called or returned an unexpected response.
             throw new ActionExecutionEndpointException("Error occurred while retrieving access token for actions.",
                     e);
         }

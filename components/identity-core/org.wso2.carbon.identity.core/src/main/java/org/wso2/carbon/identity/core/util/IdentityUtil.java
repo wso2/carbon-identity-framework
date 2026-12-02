@@ -1648,12 +1648,9 @@ public class IdentityUtil {
     }
 
     /**
-     * Check whether the server runs as a multi-tenant SaaS deployment, in which tenants configure their own
-     * third-party resources (e.g. action endpoints, email providers and SMS providers). In such a deployment, failures
-     * of those tenant configured resources are not server faults, and are reported through diagnostic logs rather than
-     * as server errors.
+     * Check whether the server is deployed as a SaaS deployment.
      *
-     * @return true if the server runs as a SaaS deployment.
+     * @return true if the server is deployed as a SaaS deployment.
      */
     public static boolean isSaaSDeployment() {
 

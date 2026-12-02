@@ -4498,13 +4498,7 @@
         <EnableCrossTenantOperations>{{saas.enable_cross_tenant_operations}}</EnableCrossTenantOperations>
     </SaaS>
 
-    <!--
-        Set to 'true' when the server runs as a multi-tenant SaaS deployment, in which tenants configure their own
-        third-party resources such as action endpoints, email providers and SMS providers. Failures of those tenant
-        configured resources are then reported through diagnostic logs instead of server ERROR logs.
-        Not related to the SaaS application configurations above.
-        Default: false.
-    -->
+    <!-- Whether the server is deployed as a SaaS deployment. Default: false. -->
     <IsSaaSDeployment>{{deployment.is_saas | default(false)}}</IsSaaSDeployment>
 
     <EnablePerUserFunctionalityLocking>{{user.enable_per_user_functionality_locking}}</EnablePerUserFunctionalityLocking>

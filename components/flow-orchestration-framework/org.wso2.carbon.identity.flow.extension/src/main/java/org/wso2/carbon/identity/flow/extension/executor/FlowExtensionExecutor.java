@@ -359,8 +359,6 @@ public class FlowExtensionExecutor implements Executor {
             LOG.error("Flow Extension action '" + actionId
                     + "' response processing failed (extension contract violation or internal error).", e);
         } else if (e instanceof ActionExecutionEndpointException && IdentityUtil.isSaaSDeployment()) {
-            // The extension endpoint is configured by the tenant, and its failure is reported to the tenant through
-            // diagnostic logs by the action execution framework.
             LOG.debug("Error executing Flow Extension action '" + actionId + "'.", e);
         } else {
             LOG.error("Error executing Flow Extension action '" + actionId + "'.", e);

@@ -140,8 +140,6 @@ public class APIClient {
             } catch (Exception e) {
                 DIAGNOSTIC_LOGGER.logAPICallError(request);
                 if (IdentityUtil.isSaaSDeployment()) {
-                    // The action endpoint is configured by the tenant, and the failure is already reported to the
-                    // tenant through the diagnostic log above.
                     LOG.debug("Request for API: " + request.getURI() + " failed due to an error.", e);
                 } else {
                     LOG.error("Request for API: " + request.getURI() + " failed due to an error.", e);
