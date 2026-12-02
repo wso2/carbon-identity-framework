@@ -908,6 +908,11 @@
         -->
         <EnableJWTTokenValidationDuringIntrospection>{{oauth.enable_jwt_token_validation_during_introspection}}</EnableJWTTokenValidationDuringIntrospection>
 
+        <!-- When set to true, the 'kid' in the JWT header is used to select the signature verification key from
+             the key entries of the signing tenant's keystore, so that JWTs signed before a key rotation stay valid
+             until they expire. Any private key entry kept in the keystore is accepted as a signing key. -->
+        <ResolveSigningKeyByKID>{{oauth.resolve_signing_key_by_kid}}</ResolveSigningKeyByKID>
+
         {% if oauth.enable_system_level_internal_scope_management is defined %}
         <!--
         Configuration to maintain backward compatibility to manage the internal scope - permission  binding per tenant.

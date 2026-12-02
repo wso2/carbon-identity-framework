@@ -172,6 +172,7 @@
   "oauth.dcrm.application_role_permission_required_to_view": true,
 
   "oauth.enable_jwt_token_validation_during_introspection": true,
+  "oauth.resolve_signing_key_by_kid": false,
 
   "oauth.extensions.callback_handlers": [
       {
