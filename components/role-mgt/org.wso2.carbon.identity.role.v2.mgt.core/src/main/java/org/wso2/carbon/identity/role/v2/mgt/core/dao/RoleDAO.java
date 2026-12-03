@@ -251,6 +251,21 @@ public interface RoleDAO {
     }
 
     /**
+     * Get the count of users of the roles matching the given filter.
+     *
+     * @param expressionNodes List of expressionNodes.
+     * @param tenantDomain    Tenant domain.
+     * @param userStoreDomain User store domain.
+     * @return Count of users.
+     * @throws IdentityRoleManagementException IdentityRoleManagementException.
+     */
+    default int getUserCountOfRoles(List<ExpressionNode> expressionNodes, String tenantDomain,
+                                    String userStoreDomain) throws IdentityRoleManagementException {
+
+        throw new NotImplementedException("getUserCountOfRoles method is not implemented");
+    }
+
+    /**
      * Update the list of groups in the given role.
      *
      * @param roleId             Role ID.
