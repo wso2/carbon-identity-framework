@@ -1477,6 +1477,12 @@
         <DropUnrequestedOIDCScopes>{{oauth.drop_unrequested_oidc_scopes}}</DropUnrequestedOIDCScopes>
         {% endif %}
 
+        <!-- URL decode (application/x-www-form-urlencoded) the client id and client secret received in the HTTP Basic
+             authorization header after Base64 decoding, as described in RFC 6749 section 2.3.1. Default: false. -->
+        {% if oauth.url_decode_basic_auth_client_credentials is defined %}
+        <URLDecodeBasicAuthClientCredentials>{{oauth.url_decode_basic_auth_client_credentials}}</URLDecodeBasicAuthClientCredentials>
+        {% endif %}
+
         {% if oauth.client_id_validation_regex is defined %}
         <ClientIdValidationRegex>{{oauth.client_id_validation_regex}}</ClientIdValidationRegex>
         {% endif %}
