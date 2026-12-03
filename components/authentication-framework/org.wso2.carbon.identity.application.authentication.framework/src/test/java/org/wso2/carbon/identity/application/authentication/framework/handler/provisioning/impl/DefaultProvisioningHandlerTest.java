@@ -1070,8 +1070,10 @@ public class DefaultProvisioningHandlerTest {
                 {"a@x.com,b@x.com", "a@x.com", true, false},
                 // Different values.
                 {"a@x.com,c@x.com", "a@x.com,b@x.com", true, false},
-                // Claim not marked multi-valued.
+                // Claim not marked multi-valued: compared as a single value.
                 {"b@x.com,a@x.com", "a@x.com,b@x.com", false, false},
+                {"a@x.com,b@x.com", "a@x.com,b@x.com", false, true},
+                {"", null, false, true},
         };
     }
 
@@ -1084,7 +1086,7 @@ public class DefaultProvisioningHandlerTest {
         ClaimMetadataManagementService claimMetadataService = mock(ClaimMetadataManagementService.class);
         Map<String, String> claimProperties = new HashMap<>();
         claimProperties.put(ClaimConstants.MULTI_VALUED_PROPERTY, String.valueOf(multiValued));
-        when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
+        lenient().when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
                 .thenReturn(Optional.of(new LocalClaim(claimUri, new ArrayList<>(), claimProperties)));
         FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(claimMetadataService);
 

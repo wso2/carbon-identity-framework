@@ -815,27 +815,24 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
 
     /**
      * Check whether a multi-valued claim received from the IdP has the same values as the stored claim, in any order.
-     * Only claims marked as multi-valued in the claim metadata are compared this way.
+     * Only claims marked as multi-valued in the claim metadata are compared this way. Other claims are compared as
+     * single values.
      *
      * @param claimUri           Local claim URI.
      * @param newClaimValue      Claim value received from the IdP.
      * @param existingClaimValue Claim value stored for the user.
      * @param userStoreDomain    User store domain of the provisioned user.
      * @param tenantDomain       Tenant domain.
-     * @return True if the claim is multi-valued and both values hold the same values. False if the claim is not
-     * multi-valued.
+     * @return True if both values hold the same values.
      */
     private boolean isMultiValuedClaimValueUnchanged(String claimUri, String newClaimValue, String existingClaimValue,
                                                      String userStoreDomain, String tenantDomain) {
 
-        if (!isMultiValuedClaim(claimUri, tenantDomain)) {
-            return false;
-        }
         if (StringUtils.isEmpty(newClaimValue) || StringUtils.isEmpty(existingClaimValue)) {
             return StringUtils.isEmpty(newClaimValue) && StringUtils.isEmpty(existingClaimValue);
         }
         String multiAttributeSeparator = FrameworkUtils.getMultiAttributeSeparator(userStoreDomain);
-        if (StringUtils.isEmpty(multiAttributeSeparator)) {
+        if (StringUtils.isEmpty(multiAttributeSeparator) || !isMultiValuedClaim(claimUri, tenantDomain)) {
             return newClaimValue.equals(existingClaimValue);
         }
         List<String> newClaimValues = new ArrayList<>(
