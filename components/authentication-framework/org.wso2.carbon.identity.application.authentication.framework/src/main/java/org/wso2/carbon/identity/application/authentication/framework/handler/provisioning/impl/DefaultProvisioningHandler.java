@@ -867,9 +867,11 @@ public class DefaultProvisioningHandler implements ProvisioningHandler {
             return localClaim.isPresent() && Boolean.parseBoolean(
                     localClaim.get().getClaimProperty(ClaimConstants.MULTI_VALUED_PROPERTY));
         } catch (ClaimMetadataException e) {
+            log.warn("Error while reading the claim metadata of claim: " + claimUri + " in tenant: " + tenantDomain
+                    + ". The claim is compared as a single value.");
             if (log.isDebugEnabled()) {
                 log.debug("Error while reading the claim metadata of claim: " + claimUri + " in tenant: "
-                        + tenantDomain + ". The claim is treated as single-valued.", e);
+                        + tenantDomain + ".", e);
             }
             return false;
         }
