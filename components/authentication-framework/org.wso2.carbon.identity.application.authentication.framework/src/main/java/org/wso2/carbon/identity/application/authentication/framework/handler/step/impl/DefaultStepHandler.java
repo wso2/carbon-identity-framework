@@ -2010,6 +2010,10 @@ public class DefaultStepHandler implements StepHandler {
                 || StringUtils.isBlank(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI))) {
             return request;
         }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(String.format("Hiding the multi option URI of the request, since enrollment with %s is " +
+                    "pending.", context.getEndpointParams().get(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR)));
+        }
         CommonAuthRequestWrapper requestWithoutMultiOptionURI = new CommonAuthRequestWrapper(request);
         requestWithoutMultiOptionURI.setParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI, null);
         return requestWithoutMultiOptionURI;
