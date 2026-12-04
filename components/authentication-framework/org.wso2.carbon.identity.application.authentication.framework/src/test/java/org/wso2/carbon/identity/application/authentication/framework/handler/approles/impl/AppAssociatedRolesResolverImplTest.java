@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2025-2026, WSO2 LLC. (http://www.wso2.com).
  *
  * WSO2 LLC. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -38,6 +38,7 @@ import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.organization.management.service.OrganizationManager;
 import org.wso2.carbon.identity.organization.management.service.exception.OrganizationManagementException;
 import org.wso2.carbon.identity.role.v2.mgt.core.RoleManagementService;
+import org.wso2.carbon.identity.role.v2.mgt.core.model.Role;
 import org.wso2.carbon.user.api.UserRealm;
 import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
 import org.wso2.carbon.user.core.service.RealmService;
@@ -291,6 +292,67 @@ public class AppAssociatedRolesResolverImplTest {
         String[] resolvedRoles = resolver.getAppAssociatedRolesOfLocalUser(user, applicationId, appTenantDomain);
 
         assertEquals(resolvedRoles, new String[]{"Internal/role1", "Internal/role2"});
+    }
+
+    @Test
+    public void testGetAppAssociatedRolesOfSharedUserIncludesSharedAppRoles() throws Exception {
+
+        AuthenticatedUser user = mockSharedUserAccessingSharedOrg();
+        when(applicationManagementService.getSharedAppId(applicationId, "appOrgId", "subOrgId"))
+                .thenReturn("sharedAppId");
+        // Roles of the shared app: the shared copy of the main app role and an organization created role.
+        when(applicationManagementService.getAssociatedRolesOfApplication("sharedAppId", "subOrgTenant"))
+                .thenReturn(generateTestRoleListForAppAssociation(2));
+
+        String[] resolvedRoles = resolver.getAppAssociatedRolesOfLocalUser(user, applicationId, appTenantDomain);
+
+        assertEquals(resolvedRoles, new String[]{"Internal/role1", "Internal/role2"});
+    }
+
+    @Test
+    public void testGetAppAssociatedRolesOfSharedUserWithoutSharedApp() throws Exception {
+
+        AuthenticatedUser user = mockSharedUserAccessingSharedOrg();
+        when(applicationManagementService.getSharedAppId(applicationId, "appOrgId", "subOrgId")).thenReturn(null);
+        // Without a shared app, the main app roles are mapped to their shared roles in the organization.
+        Map<String, String> mainRoleToSharedRole = new HashMap<>();
+        mainRoleToSharedRole.put("mainRoleId1", "roleId1");
+        when(roleManagementService.getMainRoleToSharedRoleMappingsBySubOrg(
+                Collections.singletonList("mainRoleId1"), "subOrgTenant")).thenReturn(mainRoleToSharedRole);
+        Role sharedRole = new Role();
+        sharedRole.setId("roleId1");
+        sharedRole.setName("role1");
+        when(roleManagementService.getRole("roleId1", "subOrgTenant")).thenReturn(sharedRole);
+
+        String[] resolvedRoles = resolver.getAppAssociatedRolesOfLocalUser(user, applicationId, appTenantDomain);
+
+        assertEquals(resolvedRoles, new String[]{"Internal/role1"});
+    }
+
+    /**
+     * Mock a parent organization user accessing the organization the user is shared with (organization switch),
+     * holding the shared copy of a main app role and an organization created role.
+     */
+    private AuthenticatedUser mockSharedUserAccessingSharedOrg() throws Exception {
+
+        when(frameworkServiceDataHolderInstance.getOrganizationManager()).thenReturn(organizationManager);
+        when(organizationManager.resolveTenantDomain("subOrgId")).thenReturn("subOrgTenant");
+        when(organizationManager.resolveOrganizationId(appTenantDomain)).thenReturn("appOrgId");
+        when(organizationManager.resolveOrganizationId("subOrgTenant")).thenReturn("subOrgId");
+        identityTenantUtilMock.when(() -> IdentityTenantUtil.getTenantId("subOrgTenant")).thenReturn(1);
+        when(roleManagementService.getRoleIdListOfUser("sharedUserId", "subOrgTenant"))
+                .thenReturn(Arrays.asList("roleId1", "roleId2"));
+        RoleV2 mainRole = new RoleV2();
+        mainRole.setId("mainRoleId1");
+        mainRole.setName("role1");
+        when(applicationManagementService.getAssociatedRolesOfApplication(applicationId, appTenantDomain))
+                .thenReturn(new ArrayList<>(Collections.singletonList(mainRole)));
+
+        AuthenticatedUser user = createLocalAuthenticatedUser("rootUserId", appTenantDomain);
+        user.setSharedUserId("sharedUserId");
+        user.setAccessingOrganization("subOrgId");
+        user.setUserSharedOrganizationId("subOrgId");
+        return user;
     }
 
     private AuthenticatedUser createLocalAuthenticatedUser(String userId, String userTenantDomain) {
