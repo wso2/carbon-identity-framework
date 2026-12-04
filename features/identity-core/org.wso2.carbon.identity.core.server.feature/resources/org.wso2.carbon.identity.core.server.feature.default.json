@@ -357,6 +357,7 @@
 
   "oauth.drop_unregistered_scopes": true,
   "oauth.drop_unrequested_oidc_scopes": false,
+  "oauth.url_decode_basic_auth_client_credentials": false,
   "oauth.allowed_scopes": ["^device_.*"],
   "oauth.restricted_query_parameters": ["username", "password", "client_secret"],
   "oauth.callback.enforce_literal_characters": true,
