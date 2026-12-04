@@ -92,7 +92,10 @@
                         <Import-Package>
                             javax.crypto,
                             javax.xml.namespace,
+                            javax.xml.parsers; version="${javax.xml.parsers.import.pkg.version}",
                             javax.xml.stream,
+                            org.w3c.dom,
+                            org.xml.sax,
 
                             org.apache.axiom.om; version="${axiom.osgi.version.range}",
                             org.apache.axiom.om.impl.builder; version="${axiom.osgi.version.range}",

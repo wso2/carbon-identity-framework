@@ -1,5 +1,5 @@
 /*
- * Copyright (c) (2005-2023), WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) (2005-2026), WSO2 LLC. (http://www.wso2.com).
  *
  * WSO2 LLC. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -29,8 +29,10 @@ import org.apache.axis2.engine.AxisConfiguration;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.w3c.dom.Element;
 import org.wso2.carbon.base.api.ServerConfigurationService;
 import org.wso2.carbon.core.util.CryptoException;
+import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.user.store.configuration.deployer.exception.UserStoreConfigurationDeployerException;
 import org.wso2.carbon.identity.user.store.configuration.deployer.internal.UserStoreConfigComponent;
 import org.wso2.carbon.identity.user.store.configuration.deployer.util.UserStoreConfigurationConstants;
@@ -38,8 +40,11 @@ import org.wso2.carbon.identity.user.store.configuration.deployer.util.UserStore
 import org.wso2.carbon.user.api.Property;
 import org.wso2.carbon.user.core.common.UserStoreDeploymentManager;
 import org.wso2.carbon.user.core.tracker.UserStoreManagerRegistry;
+import org.xml.sax.SAXException;
 
 import javax.xml.namespace.QName;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLStreamException;
 import java.io.File;
 import java.io.IOException;
@@ -127,6 +132,14 @@ public class UserStoreConfigurationDeployer extends AbstractDeployer {
             String absolutePath = deploymentFileData.getAbsolutePath();
             String ext = FilenameUtils.getExtension(absolutePath);
 
+            String userStoreManagerClass = getUserStoreManagerClass(absolutePath);
+            if (userStoreManagerClass != null
+                    && UserStoreManagerRegistry.getUserStoreProperties(userStoreManagerClass) == null) {
+                log.warn("User store manager class: " + userStoreManagerClass + " is not available. Hence " +
+                        "skipping the deployment of the user store configuration: " + absolutePath);
+                return;
+            }
+
             if (UserStoreConfigurationConstants.ENC_EXTENSION.equalsIgnoreCase(ext)) {
                 try (InputStream inputStream = Files.newInputStream(Paths.get(absolutePath))) {
                     OMElement secondaryStoreDocument = initializeOMElement(inputStream);
@@ -163,6 +176,28 @@ public class UserStoreConfigurationDeployer extends AbstractDeployer {
 
             UserStoreDeploymentManager userStoreDeploymentManager = new UserStoreDeploymentManager();
             userStoreDeploymentManager.deploy(deploymentFileData.getAbsolutePath());
+        }
+    }
+
+    /**
+     * Reads the user store manager class defined in the given user store configuration file.
+     *
+     * @param absolutePath Absolute path of the user store configuration file.
+     * @return The user store manager class, an empty string if the class is not defined, or null if the file cannot
+     * be read.
+     */
+    private String getUserStoreManagerClass(String absolutePath) {
+
+        try (InputStream inputStream = Files.newInputStream(Paths.get(absolutePath))) {
+            DocumentBuilder documentBuilder = IdentityUtil.getSecuredDocumentBuilderFactory().newDocumentBuilder();
+            Element userStoreElement = documentBuilder.parse(inputStream).getDocumentElement();
+            return userStoreElement.getAttribute(UserStoreConfigurationConstants.PROPERTY_CLASS);
+        } catch (IOException | ParserConfigurationException | SAXException e) {
+            if (log.isDebugEnabled()) {
+                log.debug("Error while reading the user store manager class of: " + absolutePath +
+                        ". Hence proceeding with the user store deployment.", e);
+            }
+            return null;
         }
     }
 
