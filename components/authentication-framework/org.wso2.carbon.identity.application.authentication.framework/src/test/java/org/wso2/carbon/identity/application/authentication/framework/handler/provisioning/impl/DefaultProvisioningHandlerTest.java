@@ -34,29 +34,40 @@ import org.wso2.carbon.identity.application.authentication.framework.util.Framew
 import org.wso2.carbon.identity.application.authentication.framwork.test.utils.CommonTestUtils;
 import org.wso2.carbon.identity.application.common.util.IdentityApplicationConstants;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
+import org.wso2.carbon.identity.claim.metadata.mgt.ClaimMetadataManagementService;
+import org.wso2.carbon.identity.claim.metadata.mgt.exception.ClaimMetadataException;
+import org.wso2.carbon.identity.claim.metadata.mgt.model.LocalClaim;
+import org.wso2.carbon.identity.claim.metadata.mgt.util.ClaimConstants;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.organization.management.service.OrganizationManager;
 import org.wso2.carbon.identity.role.v2.mgt.core.RoleManagementService;
 import org.wso2.carbon.identity.role.v2.mgt.core.exception.IdentityRoleManagementException;
 import org.wso2.carbon.identity.user.profile.mgt.association.federation.FederatedAssociationManager;
 import org.wso2.carbon.user.api.RealmConfiguration;
+import org.wso2.carbon.user.core.UserCoreConstants;
 import org.wso2.carbon.user.core.UserRealm;
 import org.wso2.carbon.user.core.UserStoreManager;
+import org.wso2.carbon.user.core.claim.Claim;
 import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.tenant.TenantManager;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -955,6 +966,139 @@ public class DefaultProvisioningHandlerTest {
 
             // Verify that a diagnostic log event was triggered for the organization discovery error.
             loggerUtils.verify(() -> LoggerUtils.triggerDiagnosticLogEvent(any()), times(1));
+        }
+    }
+
+    @DataProvider(name = "existingUserClaimSyncProvider")
+    public Object[][] getExistingUserClaimSyncData() {
+
+        String lastName = "http://wso2.org/claims/lastname";
+        String emails = "http://wso2.org/claims/emailAddresses";
+        String address = "http://wso2.org/claims/addresses";
+        return new Object[][]{
+                // Same single value: no update.
+                {lastName, "Anders", "Anders", false, false, null},
+                // Changed single value: only the changed claim is written.
+                {lastName, "Anders", "Smith", false, false, "Smith"},
+                // Multi-valued claim with the same values in a different order: no update.
+                {emails, "a@x.com,b@x.com", "b@x.com,a@x.com", true, false, null},
+                // Multi-valued claim with a changed value: written.
+                {emails, "a@x.com,b@x.com", "a@x.com,c@x.com", true, false, "a@x.com,c@x.com"},
+                // Multi-valued claim that changes from one value to many: written.
+                {emails, "a@x.com", "a@x.com,b@x.com", true, false, "a@x.com,b@x.com"},
+                // Multi-valued claim that changes from many values to one: written.
+                {emails, "a@x.com,b@x.com", "a@x.com", true, false, "a@x.com"},
+                // Claim not marked multi-valued, reordered parts: written.
+                {address, "Main St,Colombo", "Colombo,Main St", false, false, "Colombo,Main St"},
+                // Claim metadata cannot be read, reordered parts: written.
+                {emails, "a@x.com,b@x.com", "b@x.com,a@x.com", true, true, "b@x.com,a@x.com"},
+        };
+    }
+
+    @Test(dataProvider = "existingUserClaimSyncProvider")
+    public void testExistingUserClaimSync(String claimUri, String storedValue, String receivedValue,
+                                          boolean multiValued, boolean metadataError, String expectedWrittenValue)
+            throws Exception {
+
+        String subject = "testUser";
+        String userId = "user-id-123";
+        String tenantDomain = "carbon.super";
+        String idp = "testIdp";
+        String associatedId = "assocId1";
+
+        Map<String, String> attributes = new HashMap<>();
+        attributes.put(FrameworkConstants.IDP_ID, idp);
+        attributes.put(FrameworkConstants.ASSOCIATED_ID, associatedId);
+        attributes.put(claimUri, receivedValue);
+
+        setupHappyPathMocks(subject, userId, tenantDomain);
+        when(mockFederatedAssociationManager.getUserForFederatedAssociation(tenantDomain, idp, associatedId))
+                .thenReturn(subject);
+        when(mockRoleManagementService.getRoleIdListOfUser(userId, tenantDomain)).thenReturn(new ArrayList<>());
+
+        Claim storedClaim = new Claim();
+        storedClaim.setClaimUri(claimUri);
+        storedClaim.setValue(storedValue);
+        when(mockUserStoreManager.getUserClaimValues(subject, UserCoreConstants.DEFAULT_PROFILE))
+                .thenReturn(new Claim[]{storedClaim});
+
+        ClaimMetadataManagementService claimMetadataService = mock(ClaimMetadataManagementService.class);
+        if (metadataError) {
+            when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
+                    .thenThrow(new ClaimMetadataException("error"));
+        } else {
+            Map<String, String> claimProperties = new HashMap<>();
+            claimProperties.put(ClaimConstants.MULTI_VALUED_PROPERTY, String.valueOf(multiValued));
+            LocalClaim localClaim = new LocalClaim(claimUri, new ArrayList<>(), claimProperties);
+            lenient().when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
+                    .thenReturn(Optional.of(localClaim));
+        }
+        FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(claimMetadataService);
+
+        try (MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class)) {
+            setupFrameworkUtilsMocks(frameworkUtils, subject, userId);
+            frameworkUtils.when(() -> FrameworkUtils.getMultiAttributeSeparator(anyString())).thenReturn(",");
+
+            provisioningHandler.handleWithV2Roles(new ArrayList<>(), subject, attributes, "PRIMARY", tenantDomain);
+
+            if (expectedWrittenValue == null) {
+                verify(mockUserStoreManager, never()).setUserClaimValues(anyString(), anyMap(), any());
+            } else {
+                verify(mockUserStoreManager).setUserClaimValues(subject,
+                        Collections.singletonMap(claimUri, expectedWrittenValue), null);
+            }
+        } finally {
+            FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(null);
+        }
+    }
+
+    @DataProvider(name = "multiValuedClaimValueUnchangedProvider")
+    public Object[][] getMultiValuedClaimValueUnchangedData() {
+
+        return new Object[][]{
+                // Same single value.
+                {"a@x.com", "a@x.com", true, true},
+                // Same values in a different order.
+                {"b@x.com,a@x.com", "a@x.com,b@x.com", true, true},
+                // Both values empty.
+                {"", null, true, true},
+                // Only one value empty.
+                {null, "a@x.com", true, false},
+                {"a@x.com", "", true, false},
+                // One value against many values.
+                {"a@x.com", "a@x.com,b@x.com", true, false},
+                {"a@x.com,b@x.com", "a@x.com", true, false},
+                // Different values.
+                {"a@x.com,c@x.com", "a@x.com,b@x.com", true, false},
+                // Claim not marked multi-valued: compared as a single value.
+                {"b@x.com,a@x.com", "a@x.com,b@x.com", false, false},
+                {"a@x.com,b@x.com", "a@x.com,b@x.com", false, true},
+                {"", null, false, true},
+        };
+    }
+
+    @Test(dataProvider = "multiValuedClaimValueUnchangedProvider")
+    public void testIsMultiValuedClaimValueUnchanged(String newClaimValue, String existingClaimValue,
+                                                     boolean multiValued, boolean expected) throws Exception {
+
+        String claimUri = "http://wso2.org/claims/emailAddresses";
+        String tenantDomain = "carbon.super";
+        ClaimMetadataManagementService claimMetadataService = mock(ClaimMetadataManagementService.class);
+        Map<String, String> claimProperties = new HashMap<>();
+        claimProperties.put(ClaimConstants.MULTI_VALUED_PROPERTY, String.valueOf(multiValued));
+        lenient().when(claimMetadataService.getLocalClaim(claimUri, tenantDomain))
+                .thenReturn(Optional.of(new LocalClaim(claimUri, new ArrayList<>(), claimProperties)));
+        FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(claimMetadataService);
+
+        Method method = DefaultProvisioningHandler.class.getDeclaredMethod("isMultiValuedClaimValueUnchanged",
+                String.class, String.class, String.class, String.class, String.class);
+        method.setAccessible(true);
+        try (MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class)) {
+            frameworkUtils.when(() -> FrameworkUtils.getMultiAttributeSeparator(anyString())).thenReturn(",");
+            assertEquals(method.invoke(provisioningHandler, claimUri, newClaimValue, existingClaimValue, "PRIMARY",
+                    tenantDomain), expected);
+        } finally {
+            FrameworkServiceDataHolder.getInstance().setClaimMetadataManagementService(null);
         }
     }
 }
