@@ -1648,6 +1648,16 @@ public class IdentityUtil {
     }
 
     /**
+     * Check whether the server is deployed as a SaaS deployment.
+     *
+     * @return true if the server is deployed as a SaaS deployment.
+     */
+    public static boolean isSaaSDeployment() {
+
+        return Boolean.parseBoolean(IdentityUtil.getProperty(IdentityCoreConstants.IS_SAAS_DEPLOYMENT));
+    }
+
+    /**
      * Check whether child organization subscriptions are enabled for webhooks. Declared rather than probed,
      * because the feature needs a database migration an operator has to apply first.
      *

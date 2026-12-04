@@ -2686,6 +2686,9 @@
         <EnableCrossTenantOperations>false</EnableCrossTenantOperations>
     </SaaS>
 
+    <!-- Whether the server is deployed as a SaaS deployment. -->
+    <IsSaaSDeployment>false</IsSaaSDeployment>
+
     <TenantContextsToRewrite>
         <WebApp>
             <Context>/api/identity/user/v1.0/</Context>

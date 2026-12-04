@@ -22,6 +22,7 @@ import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.identity.action.execution.api.constant.ActionExecutionLogConstants;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionEndpointException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRequestBuilderException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseProcessorException;
@@ -32,6 +33,7 @@ import org.wso2.carbon.identity.action.execution.api.model.Failure;
 import org.wso2.carbon.identity.action.execution.api.model.FlowContext;
 import org.wso2.carbon.identity.action.execution.api.service.ActionExecutorService;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
+import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.flow.execution.engine.Constants;
 import org.wso2.carbon.identity.flow.execution.engine.Constants.ExecutorStatus;
 import org.wso2.carbon.identity.flow.extension.FlowExtensionConstants;
@@ -356,6 +358,8 @@ public class FlowExtensionExecutor implements Executor {
         } else if (cause instanceof ActionExecutionResponseProcessorException) {
             LOG.error("Flow Extension action '" + actionId
                     + "' response processing failed (extension contract violation or internal error).", e);
+        } else if (e instanceof ActionExecutionEndpointException && IdentityUtil.isSaaSDeployment()) {
+            LOG.debug("Error executing Flow Extension action '" + actionId + "'.", e);
         } else {
             LOG.error("Error executing Flow Extension action '" + actionId + "'.", e);
         }
