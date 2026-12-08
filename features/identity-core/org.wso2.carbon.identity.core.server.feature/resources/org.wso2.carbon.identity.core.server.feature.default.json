@@ -400,6 +400,7 @@
   "saml.enable_saml_idp_init_logout_response_signing": true,
   "saml.validate_assertion_consumer_url_for_signed_requests": true,
   "saml.send_saml_auth_failure_response_to_sp": false,
+  "saml.enable_saml_error_response_signing": false,
   "saml.return_valid_name_id_format": false,
   "saml.response.allow_nested_assertions": false,
 
