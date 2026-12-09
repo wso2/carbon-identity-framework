@@ -112,19 +112,37 @@ public class FlowDataRetrievalClient {
             throws IOException {
 
         request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.toString());
-        return httpClient.execute(request, response -> {
+        RawFlowResponse rawResponse = httpClient.execute(request, response -> {
             int statusCode = response.getCode();
             HttpEntity entity = response.getEntity();
 
             if (entity == null) {
-                return new FlowExecutionResponse(statusCode, new JSONObject());
+                return new RawFlowResponse(statusCode, null);
             }
 
             try (InputStream is = entity.getContent()) {
-                String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                return new FlowExecutionResponse(statusCode, new JSONObject(content));
+                return new RawFlowResponse(statusCode, new String(is.readAllBytes(), StandardCharsets.UTF_8));
             }
         });
+
+        // Parse the JSON here, after execute() returns, so that org.json can be loaded.
+        JSONObject responseBody = rawResponse.body == null ? new JSONObject() : new JSONObject(rawResponse.body);
+        return new FlowExecutionResponse(rawResponse.statusCode, responseBody);
+    }
+
+    /**
+     * Raw status code and body read from the Flow Execution API response, without any JSON parsing.
+     */
+    private static final class RawFlowResponse {
+
+        private final int statusCode;
+        private final String body;
+
+        private RawFlowResponse(int statusCode, String body) {
+
+            this.statusCode = statusCode;
+            this.body = body;
+        }
     }
 
     private void validateInputs(String jsonBody, String tenantDomain) throws ApiException {

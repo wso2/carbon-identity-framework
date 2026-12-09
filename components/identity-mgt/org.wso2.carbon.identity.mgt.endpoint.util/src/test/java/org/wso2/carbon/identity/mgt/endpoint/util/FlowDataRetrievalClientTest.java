@@ -22,8 +22,10 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.json.JSONObject;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -307,6 +309,118 @@ public class FlowDataRetrievalClientTest {
 
             flowDataRetrievalClient.pollFlow(POLL_TOKEN, SUPER_TENANT_DOMAIN);
         }
+    }
+
+    /**
+     * Test that the HTTP response handler does not build any org.json objects. JSON parsing must happen after
+     * the HTTP client returns, so that org.json is never resolved while the httpclient5 frame is on the stack.
+     *
+     * @throws ApiException  If an API error occurs.
+     * @throws IOException   If an I/O error occurs during mock setup.
+     * @throws HttpException If the response handler fails.
+     */
+    @Test
+    public void testResponseHandlerDoesNotParseJson() throws ApiException, IOException, HttpException {
+
+        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
+                     IdentityManagementEndpointUtil.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockHttpClientManager(endpointUtil)) {
+
+            FlowExecutionResponse response = flowDataRetrievalClient.executeFlow(
+                    VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+
+            // Invoke the handler that was passed to the HTTP client again, and inspect what it returns.
+            ArgumentCaptor<HttpClientResponseHandler> handlerCaptor =
+                    ArgumentCaptor.forClass(HttpClientResponseHandler.class);
+            verify(httpClient).execute(any(ClassicHttpRequest.class), handlerCaptor.capture());
+            when(httpEntity.getContent()).thenReturn(new ByteArrayInputStream(MOCK_RESPONSE_JSON.getBytes()));
+            Object handlerResult = handlerCaptor.getValue().handleResponse(httpResponse);
+
+            Assert.assertNotNull(handlerResult, "Response handler should return a value.");
+            Assert.assertFalse(handlerResult instanceof JSONObject,
+                    "Response handler should not return a JSONObject.");
+            Assert.assertFalse(handlerResult instanceof FlowExecutionResponse,
+                    "Response handler should not build the FlowExecutionResponse.");
+            Assert.assertEquals(response.getResponse().getString("flowId"),
+                    "c8e06de8-7123-44ac-8209-02be5b55387e", "Flow ID should match the expected value.");
+        }
+    }
+
+    /**
+     * Test that a non-JSON response body results in an ApiException.
+     *
+     * @throws ApiException Expected exception for the invalid response body.
+     * @throws IOException  If an I/O error occurs during mock setup.
+     */
+    @Test(expectedExceptions = ApiException.class,
+            expectedExceptionsMessageRegExp = "Error while invoking flow execution request.")
+    public void testExecuteFlowWithNonJsonResponse() throws ApiException, IOException {
+
+        when(httpEntity.getContent()).thenReturn(new ByteArrayInputStream("not-a-json".getBytes()));
+
+        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
+                     IdentityManagementEndpointUtil.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockHttpClientManager(endpointUtil)) {
+
+            flowDataRetrievalClient.executeFlow(VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+        }
+    }
+
+    /**
+     * Test that a non-JSON response body while polling results in an ApiException.
+     *
+     * @throws ApiException Expected exception for the invalid response body.
+     * @throws IOException  If an I/O error occurs during mock setup.
+     */
+    @Test(expectedExceptions = ApiException.class,
+            expectedExceptionsMessageRegExp = "Error while invoking flow poll request.")
+    public void testPollFlowWithNonJsonResponse() throws ApiException, IOException {
+
+        when(httpEntity.getContent()).thenReturn(new ByteArrayInputStream("not-a-json".getBytes()));
+
+        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
+                     IdentityManagementEndpointUtil.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockPollClient()) {
+
+            endpointUtil.when(() -> IdentityManagementEndpointUtil.getBasePath(
+                    SUPER_TENANT_DOMAIN, "/api/server/v1/flow/poll", true, false)).thenReturn(FLOW_POLL_PATH);
+            flowDataRetrievalClient.pollFlow(POLL_TOKEN, SUPER_TENANT_DOMAIN);
+        }
+    }
+
+    /**
+     * Test that an error status code and its JSON error body are both kept in the response.
+     *
+     * @throws ApiException If an API error occurs.
+     * @throws IOException  If an I/O error occurs during mock setup.
+     */
+    @Test
+    public void testExecuteFlowWithErrorResponse() throws ApiException, IOException {
+
+        when(httpResponse.getCode()).thenReturn(400);
+        when(httpEntity.getContent()).thenReturn(new ByteArrayInputStream(
+                "{\"code\":\"FE-60001\",\"message\":\"Invalid request.\"}".getBytes()));
+
+        try (MockedStatic<IdentityManagementEndpointUtil> endpointUtil = mockStatic(
+                     IdentityManagementEndpointUtil.class);
+             MockedStatic<HTTPClientManager> httpClientManager = mockHttpClientManager(endpointUtil)) {
+
+            FlowExecutionResponse response = flowDataRetrievalClient.executeFlow(
+                    VALID_JSON_BODY, SUPER_TENANT_DOMAIN);
+
+            Assert.assertEquals(response.getStatusCode(), 400, "Status code should be 400.");
+            Assert.assertEquals(response.getResponse().getString("code"), "FE-60001",
+                    "Error code should match the expected value.");
+        }
+    }
+
+    private MockedStatic<HTTPClientManager> mockHttpClientManager(
+            MockedStatic<IdentityManagementEndpointUtil> endpointUtil) {
+
+        endpointUtil.when(() -> IdentityManagementEndpointUtil.getBasePath(
+                SUPER_TENANT_DOMAIN, "/api/server/v1/flow/execute", true, false))
+                .thenReturn("https://localhost:9443/api/server/v1/flow/execute");
+        return mockPollClient();
     }
 
     private MockedStatic<HTTPClientManager> mockPollClient() {
