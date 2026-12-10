@@ -2355,6 +2355,17 @@
 
      <OrgWiseMultiAttributeSeparator>{{org_wise_multi_attribute_separator.enabled}}</OrgWiseMultiAttributeSeparator>
 
+     {% if multi_attribute_login.excluded_userstores is defined %}
+     <!--Users of these user stores are not resolved by multi attribute login.-->
+     <MultiAttributeLogin>
+        <ExcludedUserstores>
+            {% for userstore in multi_attribute_login.excluded_userstores %}
+            <Userstore>{{userstore}}</Userstore>
+            {% endfor %}
+        </ExcludedUserstores>
+     </MultiAttributeLogin>
+     {% endif %}
+
      <!--This configuration is for enable/disable reCaptcha feature by default.
      The default configuration is to disable the reCaptcha by default. These configuration can be overrided
      tenant wise.-->
