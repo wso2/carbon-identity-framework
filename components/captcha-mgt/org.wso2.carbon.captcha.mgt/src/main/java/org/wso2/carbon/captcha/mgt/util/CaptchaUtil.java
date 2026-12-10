@@ -41,6 +41,7 @@ import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.security.SecureRandom;
 import java.util.Date;
 import java.util.Properties;
 import java.util.UUID;
@@ -50,6 +51,7 @@ import java.util.UUID;
  */
 public class CaptchaUtil {
     private static final Log log = LogFactory.getLog(CaptchaUtil.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     /**
      * Clean the old captcha's from the registry.
@@ -140,7 +142,10 @@ public class CaptchaUtil {
 
         Config config = new Config(new Properties());
         Producer captchaProducer = config.getProducerImpl();
-        String captchaText = captchaProducer.createText();
+        // Generate the challenge text with SecureRandom instead of kaptcha's text producer, which uses
+        // java.util.Random. kaptcha is used only to render the image.
+        String captchaText = generateCaptchaText(config.getTextProducerCharString(),
+                config.getTextProducerCharLength());
 
         BufferedImage image = captchaProducer.createImage(captchaText);
 
@@ -183,6 +188,25 @@ public class CaptchaUtil {
                 log.warn("Could not delete " + tempFile.getAbsolutePath());
             }
         }
+    }
+
+    /**
+     * Generates a random captcha challenge text using {@link SecureRandom}.
+     *
+     * @param characters Characters allowed in the text.
+     * @param length     Length of the text.
+     * @return Captcha challenge text.
+     */
+    static String generateCaptchaText(char[] characters, int length) {
+
+        if (characters == null || characters.length == 0 || length <= 0) {
+            throw new IllegalArgumentException("Invalid captcha text configuration.");
+        }
+        StringBuilder text = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            text.append(characters[SECURE_RANDOM.nextInt(characters.length)]);
+        }
+        return text.toString();
     }
 
     /**
