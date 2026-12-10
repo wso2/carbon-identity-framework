@@ -67,6 +67,11 @@ public class CompatibilitySettingsRetrievalClient {
             setAuthorizationHeader(request);
 
             String responseString = IdentityManagementEndpointUtil.getHttpClientResponseString(request);
+            if (responseString == null) {
+                // A null response means the API did not respond with HTTP 200.
+                throw new CompatibilitySettingsRetrievalClientException("Unsuccessful response while retrieving " +
+                        "compatibility settings of group: " + settingGroup + " for tenant: " + tenantDomain);
+            }
             if (StringUtils.isBlank(responseString)) {
                 return new JSONObject();
             }

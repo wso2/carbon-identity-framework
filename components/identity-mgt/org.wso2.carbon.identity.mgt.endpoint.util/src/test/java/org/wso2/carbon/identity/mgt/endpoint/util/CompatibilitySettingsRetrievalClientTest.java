@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -91,6 +92,36 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
                             SETTING_GROUP);
 
             Assert.assertEquals(result.length(), 0);
+        }
+    }
+
+    @Test(expectedExceptions = CompatibilitySettingsRetrievalClientException.class)
+    public void testGetCompatibilitySettingsByGroupWithUnsuccessfulResponse() throws Exception {
+
+        // Drop the successful response stubs of the base class, since a non-200 response body is never read.
+        reset(httpResponse, httpEntity);
+        when(httpResponse.getCode()).thenReturn(500);
+        try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
+                IdentityManagementServiceUtil.class);
+             MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
+            mockClients(identityMgtServiceUtil, httpclientUtil);
+
+            compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN, SETTING_GROUP);
+        }
+    }
+
+    @Test
+    public void testIsSettingEnabledWithUnsuccessfulResponse() throws Exception {
+
+        reset(httpResponse, httpEntity);
+        when(httpResponse.getCode()).thenReturn(401);
+        try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
+                IdentityManagementServiceUtil.class);
+             MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
+            mockClients(identityMgtServiceUtil, httpclientUtil);
+
+            Assert.assertTrue(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN,
+                    SETTING_GROUP, SETTING, true));
         }
     }
 
