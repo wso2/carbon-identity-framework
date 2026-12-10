@@ -20,14 +20,12 @@ package org.wso2.carbon.identity.mgt.endpoint.util;
 
 import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
-import org.json.JSONObject;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import org.wso2.carbon.identity.mgt.endpoint.util.client.CompatibilitySettingsRetrievalClient;
-import org.wso2.carbon.identity.mgt.endpoint.util.client.CompatibilitySettingsRetrievalClientException;
 import org.wso2.carbon.utils.httpclient5.HTTPClientUtils;
 
 import java.io.ByteArrayInputStream;
@@ -38,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -52,7 +51,7 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
             new CompatibilitySettingsRetrievalClient();
 
     @Test
-    public void testGetCompatibilitySettingsByGroup() throws Exception {
+    public void testIsSettingEnabledSendsExpectedRequest() throws Exception {
 
         setResponse("{\"" + SETTING + "\":\"true\",\"otherSetting\":\"false\"}");
         try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
@@ -60,13 +59,8 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
              MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
             mockClients(identityMgtServiceUtil, httpclientUtil);
 
-            JSONObject result =
-                    compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN,
-                            SETTING_GROUP);
-
-            Assert.assertEquals(result.length(), 2);
-            Assert.assertEquals(result.getString(SETTING), "true");
-            Assert.assertEquals(result.getString("otherSetting"), "false");
+            Assert.assertTrue(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN,
+                    SETTING_GROUP, SETTING, false));
 
             ArgumentCaptor<ClassicHttpRequest> requestCaptor = ArgumentCaptor.forClass(ClassicHttpRequest.class);
             verify(httpClient).execute(requestCaptor.capture(), any(HttpClientResponseHandler.class));
@@ -78,43 +72,18 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
         }
     }
 
-    @Test
-    public void testGetCompatibilitySettingsByGroupWithEmptyResponse() throws Exception {
+    @DataProvider(name = "unsuccessfulStatusCodes")
+    public Object[][] unsuccessfulStatusCodes() {
 
-        setResponse("");
-        try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
-                IdentityManagementServiceUtil.class);
-             MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
-            mockClients(identityMgtServiceUtil, httpclientUtil);
-
-            JSONObject result =
-                    compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN,
-                            SETTING_GROUP);
-
-            Assert.assertEquals(result.length(), 0);
-        }
+        return new Object[][]{{401}, {403}, {404}, {500}};
     }
 
-    @Test(expectedExceptions = CompatibilitySettingsRetrievalClientException.class)
-    public void testGetCompatibilitySettingsByGroupWithUnsuccessfulResponse() throws Exception {
+    @Test(dataProvider = "unsuccessfulStatusCodes")
+    public void testIsSettingEnabledWithUnsuccessfulResponse(int statusCode) throws Exception {
 
         // Drop the successful response stubs of the base class, since a non-200 response body is never read.
         reset(httpResponse, httpEntity);
-        when(httpResponse.getCode()).thenReturn(500);
-        try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
-                IdentityManagementServiceUtil.class);
-             MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
-            mockClients(identityMgtServiceUtil, httpclientUtil);
-
-            compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN, SETTING_GROUP);
-        }
-    }
-
-    @Test
-    public void testIsSettingEnabledWithUnsuccessfulResponse() throws Exception {
-
-        reset(httpResponse, httpEntity);
-        when(httpResponse.getCode()).thenReturn(401);
+        when(httpResponse.getCode()).thenReturn(statusCode);
         try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
                 IdentityManagementServiceUtil.class);
              MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
@@ -122,26 +91,22 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
 
             Assert.assertTrue(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN,
                     SETTING_GROUP, SETTING, true));
+            Assert.assertFalse(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN,
+                    SETTING_GROUP, SETTING, false));
         }
     }
 
-    @Test(expectedExceptions = CompatibilitySettingsRetrievalClientException.class)
-    public void testGetCompatibilitySettingsByGroupWithBlankGroup() throws Exception {
+    @Test
+    public void testIsSettingEnabledWithBlankGroup() throws Exception {
 
-        compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN, " ");
-    }
+        // No request is sent for a blank group, so drop the request stubs of the base class.
+        reset(httpClientBuilder, httpClient, httpResponse, httpEntity, identityManagementServiceUtil);
 
-    @Test(expectedExceptions = CompatibilitySettingsRetrievalClientException.class)
-    public void testGetCompatibilitySettingsByGroupWithInvalidResponse() throws Exception {
-
-        setResponse("not-a-json");
-        try (MockedStatic<IdentityManagementServiceUtil> identityMgtServiceUtil = mockStatic(
-                IdentityManagementServiceUtil.class);
-             MockedStatic<HTTPClientUtils> httpclientUtil = mockStatic(HTTPClientUtils.class)) {
-            mockClients(identityMgtServiceUtil, httpclientUtil);
-
-            compatibilitySettingsRetrievalClient.getCompatibilitySettingsByGroup(SUPER_TENANT_DOMAIN, SETTING_GROUP);
-        }
+        Assert.assertTrue(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN, " ",
+                SETTING, true));
+        Assert.assertFalse(compatibilitySettingsRetrievalClient.isSettingEnabled(SUPER_TENANT_DOMAIN, null,
+                SETTING, false));
+        verifyNoInteractions(httpClient);
     }
 
     @DataProvider(name = "isSettingEnabledData")
@@ -158,7 +123,9 @@ public class CompatibilitySettingsRetrievalClientTest extends RetrievalClientBas
                 {"{\"" + SETTING + "\":null}", true, true},
                 {"{}", true, true},
                 {"not-a-json", true, true},
-                {"not-a-json", false, false}
+                {"not-a-json", false, false},
+                {"", true, true},
+                {"", false, false}
         };
     }
 

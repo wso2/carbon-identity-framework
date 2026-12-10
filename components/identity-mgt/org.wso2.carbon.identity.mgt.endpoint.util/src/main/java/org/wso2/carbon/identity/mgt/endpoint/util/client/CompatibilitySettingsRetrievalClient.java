@@ -48,41 +48,6 @@ public class CompatibilitySettingsRetrievalClient {
             "/api/server/v1/configs/compatibility-settings";
 
     /**
-     * Retrieve the evaluated compatibility settings of the given setting group for a tenant.
-     *
-     * @param tenantDomain Tenant domain.
-     * @param settingGroup Compatibility setting group name.
-     * @return Settings of the group as a JSON object keyed by the setting name. Empty if no settings are available.
-     * @throws CompatibilitySettingsRetrievalClientException If an error occurs while retrieving the settings.
-     */
-    public JSONObject getCompatibilitySettingsByGroup(String tenantDomain, String settingGroup)
-            throws CompatibilitySettingsRetrievalClientException {
-
-        if (StringUtils.isBlank(settingGroup)) {
-            throw new CompatibilitySettingsRetrievalClientException("Compatibility setting group cannot be empty.");
-        }
-
-        try {
-            HttpGet request = new HttpGet(getCompatibilitySettingsGroupEndpoint(tenantDomain, settingGroup));
-            setAuthorizationHeader(request);
-
-            String responseString = IdentityManagementEndpointUtil.getHttpClientResponseString(request);
-            if (responseString == null) {
-                // A null response means the API did not respond with HTTP 200.
-                throw new CompatibilitySettingsRetrievalClientException("Unsuccessful response while retrieving " +
-                        "compatibility settings of group: " + settingGroup + " for tenant: " + tenantDomain);
-            }
-            if (StringUtils.isBlank(responseString)) {
-                return new JSONObject();
-            }
-            return new JSONObject(new JSONTokener(responseString));
-        } catch (IOException | JSONException e) {
-            throw new CompatibilitySettingsRetrievalClientException("Error while retrieving compatibility settings " +
-                    "of group: " + settingGroup + " for tenant: " + tenantDomain, e);
-        }
-    }
-
-    /**
      * Check whether a boolean compatibility setting is enabled for a tenant.
      * The given fallback value is returned when the setting is not available or cannot be retrieved.
      *
@@ -112,6 +77,41 @@ public class CompatibilitySettingsRetrievalClient {
                         " for tenant: " + tenantDomain + ". Using the fallback value: " + fallbackValue, e);
             }
             return fallbackValue;
+        }
+    }
+
+    /**
+     * Retrieve the evaluated compatibility settings of the given setting group for a tenant.
+     *
+     * @param tenantDomain Tenant domain.
+     * @param settingGroup Compatibility setting group name.
+     * @return Settings of the group as a JSON object keyed by the setting name. Empty if no settings are available.
+     * @throws CompatibilitySettingsRetrievalClientException If an error occurs while retrieving the settings.
+     */
+    private JSONObject getCompatibilitySettingsByGroup(String tenantDomain, String settingGroup)
+            throws CompatibilitySettingsRetrievalClientException {
+
+        if (StringUtils.isBlank(settingGroup)) {
+            throw new CompatibilitySettingsRetrievalClientException("Compatibility setting group cannot be empty.");
+        }
+
+        try {
+            HttpGet request = new HttpGet(getCompatibilitySettingsGroupEndpoint(tenantDomain, settingGroup));
+            setAuthorizationHeader(request);
+
+            String responseString = IdentityManagementEndpointUtil.getHttpClientResponseString(request);
+            if (responseString == null) {
+                // A null response means the API did not respond with HTTP 200.
+                throw new CompatibilitySettingsRetrievalClientException("Unsuccessful response while retrieving " +
+                        "compatibility settings of group: " + settingGroup + " for tenant: " + tenantDomain);
+            }
+            if (StringUtils.isBlank(responseString)) {
+                return new JSONObject();
+            }
+            return new JSONObject(new JSONTokener(responseString));
+        } catch (IOException | JSONException e) {
+            throw new CompatibilitySettingsRetrievalClientException("Error while retrieving compatibility settings " +
+                    "of group: " + settingGroup + " for tenant: " + tenantDomain, e);
         }
     }
 
