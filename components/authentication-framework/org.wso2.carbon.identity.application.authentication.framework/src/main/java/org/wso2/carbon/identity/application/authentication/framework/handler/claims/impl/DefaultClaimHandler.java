@@ -439,6 +439,13 @@ public class DefaultClaimHandler implements ClaimHandler {
         if (serviceProvider == null) {
             return null;
         }
+        // A shared user identified in the sequence holds its roles in the accessing organization.
+        Optional<AuthenticatedUser> sharedUserIdentifiedInSequence =
+                FrameworkUtils.getSharedUserIdentifiedInSequence(context);
+        if (sharedUserIdentifiedInSequence.isPresent()) {
+            authenticatedUser = getSharedUserInAccessingOrganization(authenticatedUser,
+                    sharedUserIdentifiedInSequence.get());
+        }
         /* If the application and user are in different tenant domains and the ReturnRolesInSaaSAppsInIDToken config
            is disabled, return an empty list. */
         if (!StringUtils.equals(serviceProvider.getTenantDomain(), authenticatedUser.getTenantDomain()) &&
@@ -447,6 +454,31 @@ public class DefaultClaimHandler implements ClaimHandler {
         }
         String applicationId = serviceProvider.getApplicationResourceId();
         return FrameworkUtils.getAppAssociatedRolesOfLocalUser(authenticatedUser, applicationId);
+    }
+
+    /**
+     * Returns the shared user identified in the sequence as a user of the organization it accesses.
+     *
+     * @param authenticatedUser Authenticated user.
+     * @param sharedUser        Shared user identified in the sequence.
+     * @return Authenticated user with the shared user id and the tenant domain of the accessing organization.
+     * @throws FrameworkException If an error occurred while resolving the tenant domain of the organization.
+     */
+    private AuthenticatedUser getSharedUserInAccessingOrganization(AuthenticatedUser authenticatedUser,
+                                                                   AuthenticatedUser sharedUser)
+            throws FrameworkException {
+
+        try {
+            String accessingTenantDomain = FrameworkServiceDataHolder.getInstance().getOrganizationManager()
+                    .resolveTenantDomain(sharedUser.getAccessingOrganization());
+            AuthenticatedUser sharedUserInAccessingOrganization = new AuthenticatedUser(authenticatedUser);
+            sharedUserInAccessingOrganization.setUserId(sharedUser.getSharedUserId());
+            sharedUserInAccessingOrganization.setTenantDomain(accessingTenantDomain);
+            return sharedUserInAccessingOrganization;
+        } catch (OrganizationManagementException e) {
+            throw new FrameworkException("Error while resolving tenant domain for organization: " +
+                    sharedUser.getAccessingOrganization(), e);
+        }
     }
 
     /**
