@@ -533,6 +533,8 @@
         <RenewRefreshTokenForRefreshGrant>{{oauth.token_renewal.renew_refresh_token}}</RenewRefreshTokenForRefreshGrant>
         <!-- Enable the authenticated user validation config for refresh grant -->
         <ValidateAuthenticatedUserForRefreshGrant>{{oauth.token_renewal.validate_authenticated_user_for_refresh_grant}}</ValidateAuthenticatedUserForRefreshGrant>
+        <!-- Execute application level scope validators for refresh grant requests -->
+        <ExecuteAppScopeValidatorsForRefreshGrant>{{oauth.token_renewal.execute_app_scope_validators_for_refresh_grant}}</ExecuteAppScopeValidatorsForRefreshGrant>
         <!-- Enable password grant to go through the framework -->
         <EnablePasswordFlowEnhancements>{{oauth.enable_password_grant_enhancements}}</EnablePasswordFlowEnhancements>
         <!-- Enable Extend renews refresh token expiry time -->
