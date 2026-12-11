@@ -302,25 +302,35 @@ public class UserManagementAuditLogger extends AbstractIdentityUserOperationEven
 
         if (isEnable()) {
             JSONObject dataObject = new JSONObject();
-            if (ArrayUtils.isNotEmpty(deletedUsers)) {
-                if (LoggerUtils.isLogMaskingEnable) {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(LoggerUtils
-                            .getMaskedArraysOfValues(deletedUsers)));
-                } else {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(deletedUsers));
-                }
-            }
             if (ArrayUtils.isNotEmpty(newUsers)) {
-                if (LoggerUtils.isLogMaskingEnable) {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(LoggerUtils
-                            .getMaskedArraysOfValues(newUsers)));
-                } else {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(newUsers));
-                }            }
+                dataObject.put(ListenerUtils.NEW_USERS, toUserJsonArray(newUsers));
+            }
+            if (ArrayUtils.isNotEmpty(deletedUsers)) {
+                dataObject.put(ListenerUtils.DELETED_USERS, toUserJsonArray(deletedUsers));
+            }
             audit.info(createAuditMessage(ListenerUtils.UPDATE_USERS_OF_ROLE_ACTION,
                     ListenerUtils.getEntityWithUserStoreDomain(roleName, userStoreManager), dataObject, SUCCESS));
         }
         return true;
+    }
+
+    /**
+     * Audit logs the user list update of an internal (hybrid) role, which the user store manager reports through
+     * this method instead of {@link #doPostUpdateUserListOfRole}.
+     */
+    @Override
+    public boolean doPostUpdateUserListOfInternalRole(String roleName, String[] deletedUsers, String[] newUsers,
+            UserStoreManager userStoreManager) {
+
+        return doPostUpdateUserListOfRole(roleName, deletedUsers, newUsers, userStoreManager);
+    }
+
+    private JSONArray toUserJsonArray(String[] users) {
+
+        if (LoggerUtils.isLogMaskingEnable) {
+            return new JSONArray(LoggerUtils.getMaskedArraysOfValues(users));
+        }
+        return new JSONArray(users);
     }
 
     @Override
