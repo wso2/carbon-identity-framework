@@ -30,6 +30,7 @@ import org.wso2.carbon.identity.external.api.client.api.exception.APIClientConfi
 import org.wso2.carbon.identity.external.api.client.api.model.APIClientConfig;
 import org.wso2.carbon.identity.external.api.token.handler.api.constant.ErrorMessageConstant.ErrorMessage;
 import org.wso2.carbon.identity.external.api.token.handler.api.exception.TokenHandlerException;
+import org.wso2.carbon.identity.external.api.token.handler.api.exception.TokenRequestException;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.GrantContext;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenInvocationResult;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenRequestContext;
@@ -100,6 +101,9 @@ public class TokenManager {
         TokenInvocationResult tokenInvocationResult;
         try {
             tokenInvocationResult = tokenAcquirerService.getNewAccessToken(refreshToken);
+        } catch (TokenRequestException e) {
+            // The token request could not be built from the action's configuration; the endpoint was not called.
+            throw new ActionExecutionException("Error occurred while retrieving access token for actions.", e);
         } catch (TokenHandlerException e) {
             if (ErrorMessage.ERROR_CODE_UNINITIALIZED_TOKEN_REQUEST.getCode().equals(e.getErrorCode())) {
                 throw new ActionExecutionException("Error occurred while retrieving access token for actions.", e);

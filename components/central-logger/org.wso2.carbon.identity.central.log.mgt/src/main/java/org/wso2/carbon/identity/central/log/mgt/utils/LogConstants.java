@@ -53,6 +53,11 @@ public class LogConstants {
          * outside the action contract.
          */
         public static final String ACTION_ENDPOINT = "action_endpoint";
+
+        /**
+         * A tenant configured webhook endpoint failed or rejected an event.
+         */
+        public static final String WEBHOOK_ENDPOINT = "webhook_endpoint";
     }
 
 

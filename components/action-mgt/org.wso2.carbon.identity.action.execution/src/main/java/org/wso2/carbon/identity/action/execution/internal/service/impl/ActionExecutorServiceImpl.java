@@ -29,6 +29,7 @@ import org.osgi.annotation.bundle.Capability;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionEndpointException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRequestBuilderException;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseContractException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseProcessorException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRuntimeException;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionRequest;
@@ -310,6 +311,9 @@ public class ActionExecutorServiceImpl implements ActionExecutorService {
             }
             return processActionResponse(action, actionInvocationResponse, flowContext, actionRequest,
                     actionExecutionResponseProcessor);
+        } catch (ActionExecutionResponseContractException e) {
+            throw new ActionExecutionEndpointException("Response of action: " + action.getId() +
+                    " violates the action contract.", e);
         } catch (ActionMgtException | JsonProcessingException | ActionExecutionResponseProcessorException e) {
             throw new ActionExecutionException("Error occurred while executing action: " + action.getId(), e);
         }

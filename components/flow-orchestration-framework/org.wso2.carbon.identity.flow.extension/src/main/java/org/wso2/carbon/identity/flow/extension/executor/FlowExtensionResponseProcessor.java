@@ -29,6 +29,7 @@ import org.wso2.carbon.identity.claim.metadata.mgt.exception.ClaimMetadataExcept
 import org.wso2.carbon.identity.claim.metadata.mgt.model.LocalClaim;
 import org.wso2.carbon.identity.flow.extension.internal.FlowExtensionDataHolder;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseContractException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseProcessorException;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionResponseContext;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionStatus;
@@ -409,7 +410,7 @@ public class FlowExtensionResponseProcessor implements ActionExecutionResponsePr
                     .logDetailLevel(DiagnosticLog.LogDetailLevel.APPLICATION)
                     .resultStatus(DiagnosticLog.ResultStatus.FAILED));
         }
-        throw new ActionExecutionResponseProcessorException(message);
+        throw new ActionExecutionResponseContractException(message);
     }
 
     @Override
@@ -528,7 +529,7 @@ public class FlowExtensionResponseProcessor implements ActionExecutionResponsePr
             if (encryptedList.size() != 1 || !(encryptedList.getFirst() instanceof String jweString)) {
                 emitEncryptionContractViolation(operation.getPath(),
                         "Encrypted multi-valued claim must be a single-element array holding one JWE string.");
-                throw new ActionExecutionResponseProcessorException(
+                throw new ActionExecutionResponseContractException(
                         "Value for encrypted modify path '" + operation.getPath() +
                                 "' must be a single-element array holding one JWE-encrypted string.");
             }
@@ -564,7 +565,7 @@ public class FlowExtensionResponseProcessor implements ActionExecutionResponsePr
 
         if (!(value instanceof String)) {
             emitEncryptionContractViolation(path, "Value for encrypted modify path is not a String.");
-            throw new ActionExecutionResponseProcessorException(
+            throw new ActionExecutionResponseContractException(
                     "Value for encrypted modify path '" + path +
                             "' must be a JWE-encrypted string, but received a non-String value.");
         }
@@ -572,7 +573,7 @@ public class FlowExtensionResponseProcessor implements ActionExecutionResponsePr
         String stringValue = (String) value;
         if (!JWEEncryptionUtil.isJWEEncrypted(stringValue)) {
             emitEncryptionContractViolation(path, "Value for encrypted modify path is not JWE-encrypted.");
-            throw new ActionExecutionResponseProcessorException(
+            throw new ActionExecutionResponseContractException(
                     "Value for encrypted modify path '" + path +
                             "' must be JWE-encrypted, but received a plaintext value.");
         }

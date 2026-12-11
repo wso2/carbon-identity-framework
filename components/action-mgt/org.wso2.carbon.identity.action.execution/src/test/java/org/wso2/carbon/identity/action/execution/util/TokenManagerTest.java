@@ -32,6 +32,7 @@ import org.wso2.carbon.identity.action.management.api.model.Authentication;
 import org.wso2.carbon.identity.core.util.IdentityConfigParser;
 import org.wso2.carbon.identity.external.api.token.handler.api.constant.ErrorMessageConstant.ErrorMessage;
 import org.wso2.carbon.identity.external.api.token.handler.api.exception.TokenHandlerException;
+import org.wso2.carbon.identity.external.api.token.handler.api.exception.TokenRequestException;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenInvocationResult;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenRequestContext;
 import org.wso2.carbon.identity.external.api.token.handler.api.model.TokenResponse;
@@ -219,6 +220,27 @@ public class TokenManagerTest {
         } catch (ActionExecutionException e) {
             assertFalse(e instanceof ActionExecutionEndpointException,
                     "An internal failure must not be reported as an endpoint failure.");
+        }
+    }
+
+    @Test
+    public void testGetNewAccessTokenWithTokenRequestBuildFailureIsNotAnEndpointFailure() throws Exception {
+
+        Authentication authentication = mock(Authentication.class);
+        when(authentication.getType()).thenReturn(Authentication.Type.CLIENT_CREDENTIAL);
+        when(authentication.getPropertiesWithDecryptedValues(ACTION_ID)).thenReturn(
+                clientCredentialProperties("c", "s", "http://t", null));
+
+        // The token request cannot be built from the configuration, so the token endpoint is never called.
+        when(tokenAcquirerService.getNewAccessToken(any()))
+                .thenThrow(new TokenRequestException(ErrorMessage.ERROR_CODE_MISSING_AUTH_PROPERTY, null));
+
+        try {
+            tokenManager.getNewAccessToken(ACTION_ID, authentication, null);
+            fail("Expected an ActionExecutionException.");
+        } catch (ActionExecutionException e) {
+            assertFalse(e instanceof ActionExecutionEndpointException,
+                    "A token request build failure must not be reported as an endpoint failure.");
         }
     }
 

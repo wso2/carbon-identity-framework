@@ -347,20 +347,22 @@ public class FlowExtensionExecutor implements Executor {
 
     /**
      * Log an {@link ActionExecutionException} at the appropriate level based on its root cause.
-     * Config, contract violations, and request builder failures are all treated as errors.
+     * A failure of the extension endpoint, including a response that violates the contract, is logged at debug level
+     * when action endpoint failures are configured as tenant owned: it is reported to the tenant through diagnostic
+     * logs. Config, request builder and internal failures are treated as errors.
      */
     private void logActionExecutionException(ActionExecutionException e, String actionId) {
 
         Throwable cause = e.getCause();
-        if (cause instanceof ActionExecutionRequestBuilderException) {
+        if (e instanceof ActionExecutionEndpointException
+                && LoggerUtils.isTenantOwnedFailure(LogConstants.TenantOwnedFailure.ACTION_ENDPOINT)) {
+            LOG.debug("Error executing Flow Extension action '" + actionId + "'.", e);
+        } else if (cause instanceof ActionExecutionRequestBuilderException) {
             LOG.error("Flow Extension action '" + actionId
                     + "' request build failed. Check action access configuration: " + e.getMessage(), e);
         } else if (cause instanceof ActionExecutionResponseProcessorException) {
             LOG.error("Flow Extension action '" + actionId
                     + "' response processing failed (extension contract violation or internal error).", e);
-        } else if (e instanceof ActionExecutionEndpointException
-                && LoggerUtils.isTenantOwnedFailure(LogConstants.TenantOwnedFailure.ACTION_ENDPOINT)) {
-            LOG.debug("Error executing Flow Extension action '" + actionId + "'.", e);
         } else {
             LOG.error("Error executing Flow Extension action '" + actionId + "'.", e);
         }
