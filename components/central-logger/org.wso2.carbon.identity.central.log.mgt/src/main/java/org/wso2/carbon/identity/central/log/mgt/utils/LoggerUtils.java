@@ -56,6 +56,7 @@ import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.Applic
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.ENABLE_LOG_MASKING;
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.LOGGABLE_USER_CLAIMS;
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.SUCCESS;
+import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.TENANT_OWNED_FAILURES;
 import static org.wso2.carbon.identity.event.IdentityEventConstants.Event.PUBLISH_AUDIT_LOG;
 import static org.wso2.carbon.identity.event.IdentityEventConstants.Event.PUBLISH_DIAGNOSTIC_LOG;
 
@@ -398,6 +399,45 @@ public class LoggerUtils {
             return strippedClaims;
         }
         return new ArrayList<>();
+    }
+
+    /**
+     * Checks whether failures of the given category are configured as tenant owned. A tenant owned failure is a
+     * failure of an endpoint the tenant configures itself. It is reported to the tenant through diagnostic logs and
+     * should not be logged as a server error.
+     *
+     * @param category Failure category, one of {@link LogConstants.TenantOwnedFailure}.
+     * @return true if the category is listed in the tenant owned failures config.
+     */
+    public static boolean isTenantOwnedFailure(String category) {
+
+        return isCategoryListed(IdentityConfigParser.getInstance().getConfiguration().get(TENANT_OWNED_FAILURES),
+                category);
+    }
+
+    /**
+     * Checks whether a category is listed in a config value, which is a single string or a list of strings.
+     *
+     * @param configValue Config value read from identity.xml.
+     * @param category    Category to look for.
+     * @return true if the category is listed.
+     */
+    static boolean isCategoryListed(Object configValue, String category) {
+
+        if (StringUtils.isBlank(category)) {
+            return false;
+        }
+        if (configValue instanceof String) {
+            return category.equals(StringUtils.trim((String) configValue));
+        }
+        if (configValue instanceof List) {
+            for (Object value : (List<?>) configValue) {
+                if (value instanceof String && category.equals(StringUtils.trim((String) value))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isConsoleApp(DiagnosticLog diagnosticLog) {

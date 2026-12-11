@@ -37,6 +37,29 @@ public class LogConstants {
     public static final Pattern LOG_MASKING_PATTERN = Pattern.compile("(?<=.).(?=.)");
     public static final String LOGGABLE_USER_CLAIMS = "LoggableUserClaims.LoggableUserClaim";
 
+    /**
+     * Config listing the failure categories that are tenant owned: failures of endpoints a tenant configures itself.
+     * They are reported to the tenant through diagnostic logs and are not logged as server errors.
+     */
+    public static final String TENANT_OWNED_FAILURES = "DiagnosticLogs.TenantOwnedFailures.Failure";
+
+    /**
+     * Failure categories that can be listed in the {@link #TENANT_OWNED_FAILURES} config.
+     */
+    public static class TenantOwnedFailure {
+
+        /**
+         * A tenant configured action endpoint, or the token endpoint used to authenticate to it, failed or answered
+         * outside the action contract.
+         */
+        public static final String ACTION_ENDPOINT = "action_endpoint";
+
+        /**
+         * A tenant configured webhook endpoint failed or rejected an event.
+         */
+        public static final String WEBHOOK_ENDPOINT = "webhook_endpoint";
+    }
+
 
     /**
      * Define common and reusable Input keys for diagnostic logs.

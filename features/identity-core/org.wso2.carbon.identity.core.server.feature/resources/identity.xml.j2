@@ -2453,6 +2453,22 @@
             2. Initiator of the audit logs will be a masked username in the scenarios where userId is not resolvable.
             3. PII, user claims and other sensitive information will be masked from logs.
      -->
+    <!--
+        Failure categories that are tenant owned: failures of endpoints a tenant configures itself, for example an
+        action endpoint. They are reported to the tenant through diagnostic logs and are not logged as server errors.
+        Supported categories: action_endpoint, webhook_endpoint, email_provider (HTTP email provider),
+        smtp_provider (SMTP server).
+     -->
+    {% if diagnostic_log.tenant_owned_failures is defined %}
+    <DiagnosticLogs>
+        <TenantOwnedFailures>
+            {% for failure in diagnostic_log.tenant_owned_failures %}
+            <Failure>{{failure}}</Failure>
+            {% endfor %}
+        </TenantOwnedFailures>
+    </DiagnosticLogs>
+    {% endif %}
+
     <MaskingLogs>
     	    {% if masking_logs.enabled is defined %}
             <Enabled>{{masking_logs.enabled}}</Enabled>

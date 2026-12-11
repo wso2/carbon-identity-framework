@@ -29,8 +29,11 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionEndpointException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRequestBuilderException;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseContractException;
+import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseProcessorException;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionRequest;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionStatus;
 import org.wso2.carbon.identity.action.execution.api.model.ActionInvocationErrorResponse;
@@ -106,6 +109,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.fail;
 
 public class ActionExecutorServiceImplTest {
 
@@ -536,6 +542,61 @@ public class ActionExecutorServiceImplTest {
     }
 
     @Test
+    public void testActionExecuteResponseContractViolationIsAnEndpointFailure() throws Exception {
+
+        mockSuccessResponseProcessing(
+                new ActionExecutionResponseContractException("Operation not allowed by the action contract."));
+        try {
+            actionExecutorService.execute(ActionType.PRE_ISSUE_ACCESS_TOKEN, FlowContext.create(), "tenantDomain");
+            fail("Expected an ActionExecutionEndpointException.");
+        } catch (ActionExecutionEndpointException e) {
+            assertTrue(e.getCause() instanceof ActionExecutionResponseContractException);
+        }
+    }
+
+    @Test
+    public void testActionExecuteResponseProcessingFailureIsNotAnEndpointFailure() throws Exception {
+
+        mockSuccessResponseProcessing(new ActionExecutionResponseProcessorException("Internal processing failure."));
+        try {
+            actionExecutorService.execute(ActionType.PRE_ISSUE_ACCESS_TOKEN, FlowContext.create(), "tenantDomain");
+            fail("Expected an ActionExecutionException.");
+        } catch (ActionExecutionException e) {
+            assertFalse(e instanceof ActionExecutionEndpointException,
+                    "An internal processing failure must not be reported as an endpoint failure.");
+        }
+    }
+
+    private void mockSuccessResponseProcessing(ActionExecutionResponseProcessorException processingError)
+            throws Exception {
+
+        ActionType actionType = ActionType.PRE_ISSUE_ACCESS_TOKEN;
+        Action action = createAction();
+        when(action.getActionRule()).thenReturn(null);
+        when(actionManagementService.getActionsByActionType(any(), any())).thenReturn(
+                Collections.singletonList(action));
+        when(actionManagementService.getActionByActionId(any(), any(), any())).thenReturn(action);
+        actionExecutionRequestBuilderFactory.when(
+                        () -> ActionExecutionRequestBuilderFactory.getActionExecutionRequestBuilder(any()))
+                .thenReturn(actionExecutionRequestBuilder);
+        actionExecutionResponseProcessorFactory.when(() -> ActionExecutionResponseProcessorFactory
+                        .getActionExecutionResponseProcessor(any()))
+                .thenReturn(actionExecutionResponseProcessor);
+        requestFilter.when(() -> RequestFilter.getFilteredHeaders(any(), any(), any()))
+                .thenReturn(new ArrayList<Header>());
+        requestFilter.when(() -> RequestFilter.getFilteredParams(any(), any(), any()))
+                .thenReturn(new ArrayList<Param>());
+        when(actionExecutionRequestBuilder.getSupportedActionType()).thenReturn(actionType);
+        ActionExecutionRequest actionExecutionRequest = createActionExecutionRequest(actionType);
+        when(actionExecutionRequestBuilder.buildActionExecutionRequest(any(), any())).thenReturn(
+                actionExecutionRequest);
+        ActionInvocationResponse actionInvocationResponse = createSuccessActionInvocationResponse();
+        when(apiClient.callAPI(any(), any(), any(), any(), any())).thenReturn(actionInvocationResponse);
+        when(actionExecutionResponseProcessor.getSupportedActionType()).thenReturn(actionType);
+        when(actionExecutionResponseProcessor.processSuccessResponse(any(), any())).thenThrow(processingError);
+    }
+
+    @Test
     public void testActionExecuteSuccessWhenRuleConfiguredInActionIsSatisfied() throws Exception {
 
         ActionType actionType = ActionType.PRE_ISSUE_ACCESS_TOKEN;
@@ -695,7 +756,7 @@ public class ActionExecutorServiceImplTest {
         assertEquals(actionExecutionStatusWithActionIds.getStatus(), expectedStatus.getStatus());
     }
 
-    @Test(expectedExceptions = ActionExecutionException.class,
+    @Test(expectedExceptions = ActionExecutionEndpointException.class,
             expectedExceptionsMessageRegExp = "Received an invalid or unexpected response for action type: " +
                     "PRE_ISSUE_ACCESS_TOKEN action ID: actionId")
     public void testActionExecuteFailureForUnexpectedAPIResponse() throws Exception {
