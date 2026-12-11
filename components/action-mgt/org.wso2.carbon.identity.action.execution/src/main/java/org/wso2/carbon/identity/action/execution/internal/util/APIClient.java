@@ -47,7 +47,8 @@ import org.wso2.carbon.identity.action.execution.api.model.ActionInvocationSucce
 import org.wso2.carbon.identity.action.execution.api.model.ActionType;
 import org.wso2.carbon.identity.action.execution.api.model.ResponseData;
 import org.wso2.carbon.identity.action.execution.internal.service.impl.ResponseDataDeserializer;
-import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.identity.central.log.mgt.utils.LogConstants;
+import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 
 import java.io.IOException;
 import java.net.SocketException;
@@ -139,7 +140,7 @@ public class APIClient {
                 logEndpointRequestFailure(request, attempts + 1, retryCount);
             } catch (Exception e) {
                 DIAGNOSTIC_LOGGER.logAPICallError(request);
-                if (IdentityUtil.isSaaSDeployment()) {
+                if (LoggerUtils.isTenantOwnedFailure(LogConstants.TenantOwnedFailure.ACTION_ENDPOINT)) {
                     LOG.debug("Request for API: " + request.getURI() + " failed due to an error.", e);
                 } else {
                     LOG.error("Request for API: " + request.getURI() + " failed due to an error.", e);

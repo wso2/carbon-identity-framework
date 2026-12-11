@@ -287,27 +287,6 @@ public class IdentityUtilTest {
                 "= %s, value = %s", key, String.valueOf(value)));
     }
 
-    @DataProvider
-    public Object[][] isSaaSDeploymentTestData() {
-
-        return new Object[][]{
-                {"true", true},
-                {"false", false},
-                {null, false},
-        };
-    }
-
-    @Test(dataProvider = "isSaaSDeploymentTestData")
-    public void testIsSaaSDeployment(String configValue, boolean expected) throws Exception {
-
-        Map<String, Object> mockConfig = new HashMap<>();
-        if (configValue != null) {
-            mockConfig.put(IdentityCoreConstants.IS_SAAS_DEPLOYMENT, configValue);
-        }
-        setPrivateStaticField(IdentityUtil.class, "configuration", mockConfig);
-        assertEquals(IdentityUtil.isSaaSDeployment(), expected);
-    }
-
 
     @Test
     public void testReadEventListenerProperty() throws Exception {
