@@ -87,6 +87,12 @@
         "timestampReference" : "{{compatibility_setting.scim2.disable_password_update_in_me_endpoint.timestamp_reference | default('2026-04-23T00:00:00Z')}}",
         "targetValue" : {{compatibility_setting.scim2.disable_password_update_in_me_endpoint.target_value | default("false")}},
         "defaultValue" : {{compatibility_setting.scim2.disable_password_update_in_me_endpoint.default_value | default("true")}}
+    },
+    "enforceReadOnlyAttributes" : {
+        "timestampReference" : "{{compatibility_setting.scim2.enforce_read_only_attributes.timestamp_reference | default('2027-01-20T00:00:00Z')}}",
+        "targetValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.target_value | default("false")}},
+        "defaultValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.default_value | default("true")}},
+        "unknownCreationTimeValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.unknown_creation_time_value | default("false")}}
     }
   },
   "webhook": {
