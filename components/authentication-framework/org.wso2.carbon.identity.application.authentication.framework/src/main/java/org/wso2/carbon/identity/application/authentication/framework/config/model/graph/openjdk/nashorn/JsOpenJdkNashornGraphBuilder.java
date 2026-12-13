@@ -441,6 +441,8 @@ public class JsOpenJdkNashornGraphBuilder extends JsGraphBuilder {
         }
         stepConfig.setSkipPrompt(Boolean.parseBoolean(stepOptions.get(
                 FrameworkConstants.JSAttributes.SKIP_PROMPT)));
+        stepConfig.setAllAuthenticationOptionsSelectable(Boolean.parseBoolean(stepOptions.get(
+                FrameworkConstants.JSAttributes.ALL_AUTHENTICATION_OPTIONS_SELECTABLE)));
     }
 
     /**

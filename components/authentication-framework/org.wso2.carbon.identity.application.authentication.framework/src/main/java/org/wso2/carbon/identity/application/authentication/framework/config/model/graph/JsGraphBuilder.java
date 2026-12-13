@@ -267,6 +267,8 @@ public abstract class JsGraphBuilder implements JsBaseGraphBuilder {
         }
         stepConfig.setSkipPrompt(Boolean.parseBoolean(stepOptions.get(
                 FrameworkConstants.JSAttributes.SKIP_PROMPT)));
+        stepConfig.setAllAuthenticationOptionsSelectable(Boolean.parseBoolean(stepOptions.get(
+                FrameworkConstants.JSAttributes.ALL_AUTHENTICATION_OPTIONS_SELECTABLE)));
     }
 
     /**
