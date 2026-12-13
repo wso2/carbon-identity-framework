@@ -177,7 +177,7 @@ public class DefaultStepHandler implements StepHandler {
          changed the options of the step since that page was rendered, the URI offers options the step no longer has.
          It is hidden here, before anything that builds a page out of the request reads it.
          */
-        request = hideStaleMultiOptionURI(request, authenticatorNames);
+        request = hideStaleMultiOptionURI(request, stepConfig, authenticatorNames);
 
         String loginPage = ConfigurationFacade.getInstance().getAuthenticationEndpointURL();
 
@@ -693,12 +693,21 @@ public class DefaultStepHandler implements StepHandler {
      * {@code ERROR_INVALID_AUTHENTICATOR}. Every authenticator appends the URI to the page it renders, so hiding it
      * here keeps a stale option page out of all of them.
      *
+     * A step that keeps every authentication option the application configured for it selectable is left alone. Its
+     * option list is narrowed for display only, and a pick it does not carry is restored from the application's own
+     * step configuration rather than refused, so the wider list the URI offers is the list that step wants shown.
+     *
      * @param request            Request of the step being executed.
+     * @param stepConfig         Configuration of the step being executed.
      * @param authenticatorNames Option list of the current step, as it is written to the option page.
      * @return The request as it was, or one that hides the multi option URI when it is not for the current step.
      */
-    protected HttpServletRequest hideStaleMultiOptionURI(HttpServletRequest request, String authenticatorNames) {
+    protected HttpServletRequest hideStaleMultiOptionURI(HttpServletRequest request, StepConfig stepConfig,
+                                                         String authenticatorNames) {
 
+        if (stepConfig != null && stepConfig.isAllAuthenticationOptionsSelectable()) {
+            return request;
+        }
         String multiOptionURI = request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI);
         if (StringUtils.isBlank(multiOptionURI) || StringUtils.isBlank(authenticatorNames)) {
             return request;

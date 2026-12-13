@@ -1276,7 +1276,7 @@ public class DefaultStepHandlerTest {
         when(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI)).thenReturn(multiOptionURI);
 
         HttpServletRequest result =
-                new DefaultStepHandler().hideStaleMultiOptionURI(request, authenticatorNames);
+                new DefaultStepHandler().hideStaleMultiOptionURI(request, new StepConfig(), authenticatorNames);
 
         if (expectVisible) {
             Assert.assertSame(result, request, scenario + " - the request should not be wrapped");
@@ -1295,10 +1295,29 @@ public class DefaultStepHandlerTest {
         when(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI)).thenReturn(multiOptionURI);
         when(request.getParameter("sessionDataKey")).thenReturn("k");
 
-        HttpServletRequest result =
-                new DefaultStepHandler().hideStaleMultiOptionURI(request, "email-otp-authenticator:LOCAL");
+        HttpServletRequest result = new DefaultStepHandler()
+                .hideStaleMultiOptionURI(request, new StepConfig(), "email-otp-authenticator:LOCAL");
 
         Assert.assertNull(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI));
         Assert.assertEquals(result.getParameter("sessionDataKey"), "k");
+    }
+
+    @Test(description = "hideStaleMultiOptionURI keeps the URI of a step that keeps every option selectable")
+    public void testHideStaleMultiOptionURIOfAnAllOptionsSelectableStep() {
+
+        String multiOptionURI =
+                optionPageWith("sms-otp-authenticator%3ALOCAL%3Btotp%3ALOCAL%3Bemail-otp-authenticator%3ALOCAL", true);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI)).thenReturn(multiOptionURI);
+        StepConfig stepConfig = new StepConfig();
+        stepConfig.setAllAuthenticationOptionsSelectable(true);
+
+        HttpServletRequest result = new DefaultStepHandler()
+                .hideStaleMultiOptionURI(request, stepConfig, "email-otp-authenticator:LOCAL");
+
+        Assert.assertSame(result, request,
+                "The request of a step that keeps every configured option selectable should not be wrapped.");
+        Assert.assertEquals(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI), multiOptionURI,
+                "The option list of a step that keeps every configured option selectable should be kept.");
     }
 }
