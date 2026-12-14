@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, WSO2 LLC. (http://www.wso2.com).
+ * Copyright (c) 2024-2026, WSO2 LLC. (http://www.wso2.com).
  *
  * WSO2 LLC. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -24,9 +24,17 @@ package org.wso2.carbon.identity.action.execution.api.exception;
  */
 public class ActionExecutionException extends Exception {
 
+    private String errorCode;
+
     public ActionExecutionException(String message) {
 
         super(message);
+    }
+
+    public ActionExecutionException(String message, String errorCode) {
+
+        super(message);
+        this.errorCode = errorCode;
     }
 
     public ActionExecutionException(String message, Throwable cause) {
@@ -34,4 +42,8 @@ public class ActionExecutionException extends Exception {
         super(message, cause);
     }
 
+    public String getErrorCode() {
+
+        return errorCode;
+    }
 }

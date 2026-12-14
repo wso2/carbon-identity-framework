@@ -37,6 +37,16 @@ public class LogConstants {
     public static final Pattern LOG_MASKING_PATTERN = Pattern.compile("(?<=.).(?=.)");
     public static final String LOGGABLE_USER_CLAIMS = "LoggableUserClaims.LoggableUserClaim";
 
+    /**
+     * Config listing the types of tenant connections whose failures are not logged in server logs.
+     */
+    public static final String SKIP_TENANT_CONNECTION_FAILURES = "ServerLog.SkipTenantConnectionFailures.Connection";
+
+    public static final String TENANT_CONNECTION_ACTION = "action";
+    public static final String TENANT_CONNECTION_WEBHOOK = "webhook";
+    public static final String TENANT_CONNECTION_EMAIL = "email";
+    public static final String TENANT_CONNECTION_SMS = "sms";
+
 
     /**
      * Define common and reusable Input keys for diagnostic logs.

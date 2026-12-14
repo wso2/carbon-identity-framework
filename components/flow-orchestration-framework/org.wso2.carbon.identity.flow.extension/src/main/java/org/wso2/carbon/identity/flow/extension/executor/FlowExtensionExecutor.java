@@ -31,6 +31,7 @@ import org.wso2.carbon.identity.action.execution.api.model.Error;
 import org.wso2.carbon.identity.action.execution.api.model.Failure;
 import org.wso2.carbon.identity.action.execution.api.model.FlowContext;
 import org.wso2.carbon.identity.action.execution.api.service.ActionExecutorService;
+import org.wso2.carbon.identity.central.log.mgt.utils.LogConstants;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 import org.wso2.carbon.identity.flow.execution.engine.Constants;
 import org.wso2.carbon.identity.flow.execution.engine.Constants.ExecutorStatus;
@@ -345,10 +346,15 @@ public class FlowExtensionExecutor implements Executor {
 
     /**
      * Log an {@link ActionExecutionException} at the appropriate level based on its root cause.
-     * Config, contract violations, and request builder failures are all treated as errors.
+     * A diagnostic log is always published; the server log is skipped when configured.
      */
     private void logActionExecutionException(ActionExecutionException e, String actionId) {
 
+        triggerDiagnosticFailure(ActionExecutionLogConstants.ActionIDs.EXECUTE_ACTION, actionId,
+                "Flow Extension action execution failed: " + e.getMessage());
+        if (LoggerUtils.isServerLogSkipped(LogConstants.TENANT_CONNECTION_ACTION)) {
+            return;
+        }
         Throwable cause = e.getCause();
         if (cause instanceof ActionExecutionRequestBuilderException) {
             LOG.error("Flow Extension action '" + actionId

@@ -2435,6 +2435,18 @@
             2. Initiator of the audit logs will be a masked username in the scenarios where userId is not resolvable.
             3. PII, user claims and other sensitive information will be masked from logs.
      -->
+    <!-- Types of tenant connections whose failures are not logged in server logs, still reported through diagnostic logs:
+         action, webhook, email, sms. -->
+    {% if server_log.skip_tenant_connection_failures is defined %}
+    <ServerLog>
+        <SkipTenantConnectionFailures>
+            {% for connection in server_log.skip_tenant_connection_failures %}
+            <Connection>{{connection}}</Connection>
+            {% endfor %}
+        </SkipTenantConnectionFailures>
+    </ServerLog>
+    {% endif %}
+
     <MaskingLogs>
     	    {% if masking_logs.enabled is defined %}
             <Enabled>{{masking_logs.enabled}}</Enabled>

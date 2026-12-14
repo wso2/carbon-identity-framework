@@ -55,6 +55,7 @@ import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.Applic
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.ApplicationManagement.CONSOLE_CLIENT_ID;
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.ENABLE_LOG_MASKING;
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.LOGGABLE_USER_CLAIMS;
+import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.SKIP_TENANT_CONNECTION_FAILURES;
 import static org.wso2.carbon.identity.central.log.mgt.utils.LogConstants.SUCCESS;
 import static org.wso2.carbon.identity.event.IdentityEventConstants.Event.PUBLISH_AUDIT_LOG;
 import static org.wso2.carbon.identity.event.IdentityEventConstants.Event.PUBLISH_DIAGNOSTIC_LOG;
@@ -398,6 +399,43 @@ public class LoggerUtils {
             return strippedClaims;
         }
         return new ArrayList<>();
+    }
+
+    /**
+     * Check whether server logs are skipped for failures of the given type of tenant connection.
+     *
+     * @param category Connection type, for example {@link LogConstants#TENANT_CONNECTION_ACTION}.
+     * @return true if the category is listed.
+     */
+    public static boolean isServerLogSkipped(String category) {
+
+        return isCategoryListed(
+                IdentityConfigParser.getInstance().getConfiguration().get(SKIP_TENANT_CONNECTION_FAILURES), category);
+    }
+
+    /**
+     * Check whether a category is listed in a config value.
+     *
+     * @param configValue Config value read from identity.xml.
+     * @param category    Category to look for.
+     * @return true if the category is listed.
+     */
+    static boolean isCategoryListed(Object configValue, String category) {
+
+        if (StringUtils.isBlank(category)) {
+            return false;
+        }
+        if (configValue instanceof String) {
+            return category.equals(StringUtils.trim(configValue.toString()));
+        }
+        if (configValue instanceof List) {
+            for (Object value : (List<?>) configValue) {
+                if (value != null && category.equals(StringUtils.trim(value.toString()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isConsoleApp(DiagnosticLog diagnosticLog) {
