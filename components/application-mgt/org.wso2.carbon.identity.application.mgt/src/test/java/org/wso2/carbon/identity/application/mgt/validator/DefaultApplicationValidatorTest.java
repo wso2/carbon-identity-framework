@@ -31,6 +31,7 @@ import org.wso2.carbon.base.CarbonBaseConstants;
 import org.wso2.carbon.context.PrivilegedCarbonContext;
 import org.wso2.carbon.identity.application.common.IdentityApplicationManagementException;
 import org.wso2.carbon.identity.application.common.model.AuthenticationStep;
+import org.wso2.carbon.identity.application.common.model.ClaimConfig;
 import org.wso2.carbon.identity.application.common.model.DiscoverableGroup;
 import org.wso2.carbon.identity.application.common.model.GroupBasicInfo;
 import org.wso2.carbon.identity.application.common.model.InboundAuthenticationConfig;
@@ -48,6 +49,7 @@ import org.wso2.carbon.identity.application.mgt.ApplicationManagementService;
 import org.wso2.carbon.identity.application.mgt.internal.ApplicationManagementServiceComponentHolder;
 import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
+import org.wso2.carbon.user.core.UserCoreConstants;
 import org.wso2.carbon.user.core.UserRealm;
 import org.wso2.carbon.user.core.UserStoreClientException;
 import org.wso2.carbon.user.core.UserStoreException;
@@ -947,6 +949,65 @@ public class DefaultApplicationValidatorTest {
         return serviceProvider;
     }
 
+    @Test
+    public void testValidateClaimsConfigsWithLegacyRoleClaim() throws Exception {
+
+        ApplicationManagementService applicationManagementService = mock(ApplicationManagementService.class);
+        when(applicationManagementService.getAllLocalClaimUris(eq(SUPER_TENANT_DOMAIN_NAME)))
+                .thenReturn(new String[]{"http://wso2.org/claims/roles"});
+
+        ClaimConfig claimConfig = new ClaimConfig();
+        claimConfig.setLocalClaimDialect(true);
+        claimConfig.setRoleClaimURI(UserCoreConstants.ROLE_CLAIM);
+        claimConfig.setSpClaimDialects(null);
+
+        try (MockedStatic<ApplicationManagementService> staticApplicationManagementService =
+                     mockStatic(ApplicationManagementService.class)) {
+            staticApplicationManagementService.when(ApplicationManagementService::getInstance)
+                    .thenReturn(applicationManagementService);
+
+            Method validateClaimsConfigs = DefaultApplicationValidator.class.getDeclaredMethod(
+                    "validateClaimsConfigs", List.class, ClaimConfig.class, String.class, String.class, String.class);
+            validateClaimsConfigs.setAccessible(true);
+
+            List<String> validationErrors = new ArrayList<>();
+            validateClaimsConfigs.invoke(new DefaultApplicationValidator(), validationErrors, claimConfig,
+                    null, SUPER_TENANT_DOMAIN_NAME, "test-app");
+
+            Assert.assertTrue(validationErrors.isEmpty(),
+                    "Legacy role claim should not be rejected. Errors: " + String.join("|", validationErrors));
+        }
+    }
+
+    @Test
+    public void testValidateClaimsConfigsWithUnknownRoleClaim() throws Exception {
+
+        ApplicationManagementService applicationManagementService = mock(ApplicationManagementService.class);
+        when(applicationManagementService.getAllLocalClaimUris(eq(SUPER_TENANT_DOMAIN_NAME)))
+                .thenReturn(new String[]{"http://wso2.org/claims/roles"});
+
+        ClaimConfig claimConfig = new ClaimConfig();
+        claimConfig.setLocalClaimDialect(true);
+        claimConfig.setRoleClaimURI("http://example.org/claims/unknown");
+        claimConfig.setSpClaimDialects(null);
+
+        try (MockedStatic<ApplicationManagementService> staticApplicationManagementService =
+                     mockStatic(ApplicationManagementService.class)) {
+            staticApplicationManagementService.when(ApplicationManagementService::getInstance)
+                    .thenReturn(applicationManagementService);
+
+            Method validateClaimsConfigs = DefaultApplicationValidator.class.getDeclaredMethod(
+                    "validateClaimsConfigs", List.class, ClaimConfig.class, String.class, String.class, String.class);
+            validateClaimsConfigs.setAccessible(true);
+
+            List<String> validationErrors = new ArrayList<>();
+            validateClaimsConfigs.invoke(new DefaultApplicationValidator(), validationErrors, claimConfig,
+                    null, SUPER_TENANT_DOMAIN_NAME, "test-app");
+
+            Assert.assertFalse(validationErrors.isEmpty(),
+                    "Unknown role claim should be rejected.");
+        }
+    }
     /**
      * Common method to validate discoverable groups by giving a custom assertion function.
      *
