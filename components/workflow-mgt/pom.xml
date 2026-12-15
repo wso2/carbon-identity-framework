@@ -28,6 +28,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <artifactId>workflow-mgt</artifactId>
+    <name>WSO2 Carbon - Workflow Management Aggregator Module</name>
     <packaging>pom</packaging>
     <modules>
         <module>org.wso2.carbon.identity.workflow.mgt</module>
