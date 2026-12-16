@@ -328,19 +328,20 @@ public class UserManagementAuditLogger extends AbstractIdentityUserOperationEven
             JSONObject dataObject = new JSONObject();
             if (ArrayUtils.isNotEmpty(deletedUsers)) {
                 if (LoggerUtils.isLogMaskingEnable) {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(LoggerUtils
+                    dataObject.put(ListenerUtils.DELETED_USERS, new JSONArray(LoggerUtils
                             .getMaskedArraysOfValues(deletedUsers)));
                 } else {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(deletedUsers));
+                    dataObject.put(ListenerUtils.DELETED_USERS, new JSONArray(deletedUsers));
                 }
             }
             if (ArrayUtils.isNotEmpty(newUsers)) {
                 if (LoggerUtils.isLogMaskingEnable) {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(LoggerUtils
+                    dataObject.put(ListenerUtils.NEW_USERS, new JSONArray(LoggerUtils
                             .getMaskedArraysOfValues(newUsers)));
                 } else {
-                    dataObject.put(ListenerUtils.USERS_FIELD, new JSONArray(newUsers));
-                }            }
+                    dataObject.put(ListenerUtils.NEW_USERS, new JSONArray(newUsers));
+                }
+            }
             audit.info(createAuditMessage(ListenerUtils.UPDATE_USERS_OF_ROLE_ACTION,
                     ListenerUtils.getEntityWithUserStoreDomain(roleName, userStoreManager), dataObject, SUCCESS));
         }
