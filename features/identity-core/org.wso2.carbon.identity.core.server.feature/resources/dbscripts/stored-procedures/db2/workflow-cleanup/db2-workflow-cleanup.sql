@@ -16,6 +16,7 @@ DECLARE enableLog SMALLINT;
 DECLARE backupTables SMALLINT;
 DECLARE cleanUpRequestsTimeLimit INT;
 DECLARE cleanUpDateTimeLimit DATETIME;
+DECLARE cleanUpDateTimeLimitStr VARCHAR(26);
 
 -- ------------------------------------------
 -- CONFIGURABLE VARIABLES
@@ -31,6 +32,7 @@ SET totalDeleted = 0;
 SET batchCount = 1;
 SET chunkCount = 1;
 SET cleanUpDateTimeLimit = CURRENT TIMESTAMP - cleanUpRequestsTimeLimit HOUR;
+SET cleanUpDateTimeLimitStr = CHAR(cleanUpDateTimeLimit);
 
 IF (enableLog = 1) THEN
 	CALL DBMS_OUTPUT.PUT_LINE('========================================');
@@ -60,9 +62,10 @@ THEN
         END IF;
         DROP TABLE BAK_WF_REQUEST;
     END IF;
-    CREATE TABLE BAK_WF_REQUEST AS (SELECT * FROM WF_REQUEST 
-                                   WHERE STATUS IN ('APPROVED', 'REJECTED', 'FAILED', 'DELETED', 'ABORTED') 
-                                   AND UPDATED_AT < cleanUpDateTimeLimit) WITH DATA;
+    -- DB2 does not allow SQL variables in CREATE TABLE ... AS, so the backups are built with dynamic SQL.
+    EXECUTE IMMEDIATE 'CREATE TABLE BAK_WF_REQUEST AS (SELECT * FROM WF_REQUEST
+                                   WHERE STATUS IN (''APPROVED'', ''REJECTED'', ''FAILED'', ''DELETED'', ''ABORTED'')
+                                   AND UPDATED_AT < TIMESTAMP(''' || cleanUpDateTimeLimitStr || ''')) WITH DATA';
     
     -- BACKUP WF_WORKFLOW_REQUEST_RELATION TABLE
     IF (EXISTS (SELECT NAME FROM SYSIBM.SYSTABLES WHERE NAME = 'BAK_WF_WORKFLOW_REQUEST_RELATION'))
@@ -73,15 +76,15 @@ THEN
         END IF;
         DROP TABLE BAK_WF_WORKFLOW_REQUEST_RELATION;
     END IF;
-    CREATE TABLE BAK_WF_WORKFLOW_REQUEST_RELATION AS (
+    EXECUTE IMMEDIATE 'CREATE TABLE BAK_WF_WORKFLOW_REQUEST_RELATION AS (
         SELECT t.* FROM WF_WORKFLOW_REQUEST_RELATION t
         WHERE EXISTS (
-            SELECT 1 FROM WF_REQUEST r 
+            SELECT 1 FROM WF_REQUEST r
             WHERE r.UUID = t.REQUEST_ID
-            AND r.STATUS IN ('APPROVED', 'REJECTED', 'FAILED', 'DELETED', 'ABORTED')
-            AND r.UPDATED_AT < cleanUpDateTimeLimit
+            AND r.STATUS IN (''APPROVED'', ''REJECTED'', ''FAILED'', ''DELETED'', ''ABORTED'')
+            AND r.UPDATED_AT < TIMESTAMP(''' || cleanUpDateTimeLimitStr || ''')
         )
-    ) WITH DATA;
+    ) WITH DATA';
     
     -- BACKUP WF_WORKFLOW_APPROVAL_RELATION TABLE
     IF (EXISTS (SELECT NAME FROM SYSIBM.SYSTABLES WHERE NAME = 'BAK_WF_WORKFLOW_APPROVAL_RELATION'))
@@ -92,15 +95,15 @@ THEN
         END IF;
         DROP TABLE BAK_WF_WORKFLOW_APPROVAL_RELATION;
     END IF;
-    CREATE TABLE BAK_WF_WORKFLOW_APPROVAL_RELATION AS (
+    EXECUTE IMMEDIATE 'CREATE TABLE BAK_WF_WORKFLOW_APPROVAL_RELATION AS (
         SELECT t.* FROM WF_WORKFLOW_APPROVAL_RELATION t
         WHERE EXISTS (
-            SELECT 1 FROM WF_REQUEST r 
+            SELECT 1 FROM WF_REQUEST r
             WHERE r.UUID = t.EVENT_ID
-            AND r.STATUS IN ('APPROVED', 'REJECTED', 'FAILED', 'DELETED', 'ABORTED')
-            AND r.UPDATED_AT < cleanUpDateTimeLimit
+            AND r.STATUS IN (''APPROVED'', ''REJECTED'', ''FAILED'', ''DELETED'', ''ABORTED'')
+            AND r.UPDATED_AT < TIMESTAMP(''' || cleanUpDateTimeLimitStr || ''')
         )
-    ) WITH DATA;
+    ) WITH DATA';
     
     IF (enableLog = 1)
     THEN
