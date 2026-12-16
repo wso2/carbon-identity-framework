@@ -25,7 +25,10 @@ BEGIN
 
     SELECT sys_context('USERENV', 'CURRENT_SCHEMA') INTO current_schema FROM DUAL;
     cleanUpRequestsTimeLimit := utcTime - cleanUpRequestsTimeLimitInHrs/24;
-    cleanUpRequestsTimeLimitInMillis := (cleanUpRequestsTimeLimit - unixEpoch) * 24 * 60 * 60 * 1000;
+    -- Subtracting two TIMESTAMPs gives an INTERVAL, which cannot be multiplied into a NUMBER (PLS-00382).
+    -- Subtracting two DATEs gives the difference in days as a NUMBER.
+    cleanUpRequestsTimeLimitInMillis := (CAST(cleanUpRequestsTimeLimit AS DATE) - CAST(unixEpoch AS DATE))
+        * 24 * 60 * 60 * 1000;
 
     IF ( enableLog ) THEN
         SELECT COUNT(*) INTO rowCount FROM all_tables WHERE owner = current_schema AND table_name = UPPER('LOG_WSO2_PAR_REQUEST_CLEANUP');
@@ -70,7 +73,9 @@ BEGIN
         THEN
             EXECUTE IMMEDIATE 'DROP TABLE IDN_OAUTH_PAR_CHUNK_TMP';
         END IF;
-        EXECUTE IMMEDIATE 'CREATE TABLE IDN_OAUTH_PAR_CHUNK_TMP AS (SELECT REQ_URI_REF FROM IDN_OAUTH_PAR WHERE ROWNUM <= '||chunkSize||')';
+        -- Only expired requests go into the chunk, as in the other databases' scripts. Otherwise a request that has
+        -- not expired yet is picked up again on every pass and the chunk loop never ends.
+        EXECUTE IMMEDIATE 'CREATE TABLE IDN_OAUTH_PAR_CHUNK_TMP AS (SELECT REQ_URI_REF FROM IDN_OAUTH_PAR WHERE '||cleanUpRequestsTimeLimitInMillis||' > SCHEDULED_EXPIRY AND ROWNUM <= '||chunkSize||')';
         chunkCount:= sql%rowcount;
         COMMIT;
         IF (enableLog)
