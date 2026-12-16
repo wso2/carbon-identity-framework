@@ -41,5 +41,3 @@ IF (@enableLog = 1) BEGIN
 END
 
 END
-
-END
