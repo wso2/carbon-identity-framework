@@ -29,6 +29,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import org.wso2.carbon.identity.action.execution.api.constant.ActionExecutionError;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRequestBuilderException;
 import org.wso2.carbon.identity.action.execution.api.model.ActionExecutionRequest;
@@ -106,6 +107,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNull;
 
 public class ActionExecutorServiceImplTest {
 
@@ -311,7 +313,12 @@ public class ActionExecutorServiceImplTest {
         when(actionManagementService.getActionsByActionType(any(), any())).thenThrow(
                 new ActionMgtException("Error occurred while retrieving actions."));
 
-        actionExecutorService.execute(ActionType.PRE_ISSUE_ACCESS_TOKEN, FlowContext.create(), "tenant1");
+        try {
+            actionExecutorService.execute(ActionType.PRE_ISSUE_ACCESS_TOKEN, FlowContext.create(), "tenant1");
+        } catch (ActionExecutionException e) {
+            assertNull(e.getErrorCode());
+            throw e;
+        }
     }
 
     @Test(expectedExceptions = ActionExecutionException.class,
@@ -721,7 +728,12 @@ public class ActionExecutorServiceImplTest {
         ActionInvocationResponse actionInvocationResponse = createActionInvocationResponseWithoutAPIResponse();
         when(apiClient.callAPI(any(), any(), any(), any(), any())).thenReturn(actionInvocationResponse);
 
-        actionExecutorService.execute(actionType, FlowContext.create(), "tenantDomain");
+        try {
+            actionExecutorService.execute(actionType, FlowContext.create(), "tenantDomain");
+        } catch (ActionExecutionException e) {
+            assertEquals(e.getErrorCode(), ActionExecutionError.ENDPOINT_FAILURE);
+            throw e;
+        }
     }
 
     @Test

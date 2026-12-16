@@ -26,6 +26,7 @@ import org.apache.commons.lang.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.osgi.annotation.bundle.Capability;
+import org.wso2.carbon.identity.action.execution.api.constant.ActionExecutionError;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionRequestBuilderException;
 import org.wso2.carbon.identity.action.execution.api.exception.ActionExecutionResponseProcessorException;
@@ -423,7 +424,7 @@ public class ActionExecutorServiceImpl implements ActionExecutorService {
         }
         logErrorResponse(action, actionInvocationResponse);
         throw new ActionExecutionException("Received an invalid or unexpected response for action type: "
-                + action.getType() + " action ID: " + action.getId());
+                + action.getType() + " action ID: " + action.getId(), ActionExecutionError.ENDPOINT_FAILURE);
     }
 
     private ActionExecutionStatus<Success> processSuccessResponse(Action action,
