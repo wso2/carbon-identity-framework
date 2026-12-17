@@ -40,6 +40,15 @@ public class WorkflowExecutorAuditLogger extends AbstractWorkflowExecutorManager
     private static final String AUDIT_MESSAGE = "Initiator : %s | Action : %s | Data : { %s } | Result :  %s ";
     private static final String AUDIT_SUCCESS = "Success";
 
+    @Override
+    public boolean isEnable() {
+
+        if (super.isEnable()) {
+            return !LoggerUtils.isEnableV2AuditLogs();
+        }
+        return false;
+    }
+
     /**
      * Trigger after executing a workflow request.
      *

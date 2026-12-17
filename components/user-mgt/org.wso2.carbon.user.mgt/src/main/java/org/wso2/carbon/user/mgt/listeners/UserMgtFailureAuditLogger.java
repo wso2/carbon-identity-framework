@@ -53,6 +53,15 @@ public class UserMgtFailureAuditLogger extends AbstractIdentityUserMgtFailureEve
     private static final Log audit = CarbonConstants.AUDIT_LOG;
 
     @Override
+    public boolean isEnable() {
+
+        if (super.isEnable()) {
+            return !LoggerUtils.isEnableV2AuditLogs();
+        }
+        return false;
+    }
+
+    @Override
     public boolean onAuthenticateFailure(String errorCode, String errorMessage, String userName, Object credential,
             UserStoreManager userStoreManager) {
 

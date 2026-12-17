@@ -1090,19 +1090,21 @@ public class DefaultStepHandler implements StepHandler {
                         .logDetailLevel(DiagnosticLog.LogDetailLevel.APPLICATION);
                 LoggerUtils.triggerDiagnosticLogEvent(diagLogBuilder);
             }
-            String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
-                    authenticatorConfig.getName();
-            String initiator = null;
-            if (e.getUser() != null) {
-                initiator = e.getUser().toFullQualifiedUsername();
-            } else if (context.getSubject() != null) {
-                initiator = context.getSubject().toFullQualifiedUsername();
+            if (!LoggerUtils.isEnableV2AuditLogs()) {
+                String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
+                        authenticatorConfig.getName();
+                String initiator = null;
+                if (e.getUser() != null) {
+                    initiator = e.getUser().toFullQualifiedUsername();
+                } else if (context.getSubject() != null) {
+                    initiator = context.getSubject().toFullQualifiedUsername();
+                }
+                if (LoggerUtils.isLogMaskingEnable) {
+                    initiator = LoggerUtils.getMaskedContent(initiator);
+                }
+                audit.warn(String.format(AUDIT_MESSAGE, initiator, "Authenticate",
+                        "ApplicationAuthenticationFramework", data, FAILURE));
             }
-            if (LoggerUtils.isLogMaskingEnable) {
-                initiator = LoggerUtils.getMaskedContent(initiator);
-            }
-            audit.warn(String.format(AUDIT_MESSAGE, initiator, "Authenticate", "ApplicationAuthenticationFramework",
-                    data, FAILURE));
 
             // Populate auth initiation data for the API-based flow on retry, so the client receives
             // a consistent response with available authenticator options after a credential failure.
@@ -1138,19 +1140,21 @@ public class DefaultStepHandler implements StepHandler {
                     LOG.debug("Authentication failed exception!", e);
                 }
             }
-            String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
-                    authenticatorConfig.getName();
-            String initiator = null;
-            if (e.getUser() != null) {
-                initiator = e.getUser().toFullQualifiedUsername();
-            } else if (context.getSubject() != null) {
-                initiator = context.getSubject().toFullQualifiedUsername();
+            if (!LoggerUtils.isEnableV2AuditLogs()) {
+                String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
+                        authenticatorConfig.getName();
+                String initiator = null;
+                if (e.getUser() != null) {
+                    initiator = e.getUser().toFullQualifiedUsername();
+                } else if (context.getSubject() != null) {
+                    initiator = context.getSubject().toFullQualifiedUsername();
+                }
+                if (LoggerUtils.isLogMaskingEnable) {
+                    initiator = LoggerUtils.getMaskedContent(initiator);
+                }
+                audit.warn(String.format(AUDIT_MESSAGE, initiator,
+                        "Authenticate", "ApplicationAuthenticationFramework", data, FAILURE));
             }
-            if (LoggerUtils.isLogMaskingEnable) {
-                initiator = LoggerUtils.getMaskedContent(initiator);
-            }
-            audit.warn(String.format(AUDIT_MESSAGE, initiator,
-                    "Authenticate", "ApplicationAuthenticationFramework", data, FAILURE));
 
             if (LoggerUtils.isDiagnosticLogsEnabled()) {
                 DiagnosticLog.DiagnosticLogBuilder diagLogBuilder = new DiagnosticLog.DiagnosticLogBuilder(
