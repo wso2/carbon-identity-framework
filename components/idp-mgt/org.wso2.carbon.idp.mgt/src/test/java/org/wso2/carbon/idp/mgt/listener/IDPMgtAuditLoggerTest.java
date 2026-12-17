@@ -22,15 +22,24 @@ import org.apache.commons.logging.Log;
 import org.junit.Assert;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import org.wso2.carbon.identity.application.common.model.IdentityProvider;
 import org.wso2.carbon.identity.application.common.model.IdentityProviderProperty;
 import org.wso2.carbon.identity.application.common.util.IdentityApplicationConstants;
+import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 import org.wso2.carbon.identity.common.testng.WithCarbonHome;
+import org.wso2.carbon.identity.core.model.IdentityEventListenerConfig;
+import org.wso2.carbon.identity.core.util.IdentityUtil;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for IDPMgtAuditLogger.
@@ -174,5 +183,37 @@ public class IDPMgtAuditLoggerTest {
     public void testDoPostUpdateResidentIdPWithNullProvider() throws Exception {
 
         Assert.assertTrue(idpMgtAuditLogger.doPostUpdateResidentIdP(null, "carbon.super"));
+    }
+
+    @DataProvider(name = "isEnableData")
+    public Object[][] isEnableData() {
+
+        return new Object[][]{
+                // Listener enabled in config, V2 audit logs enabled, expected isEnable.
+                {"true", false, true},
+                {"true", true, false},
+                {"false", false, false},
+                {"false", true, false}
+        };
+    }
+
+    @Test(dataProvider = "isEnableData")
+    public void testIsEnable(String listenerEnabled, boolean v2AuditLogsEnabled, boolean expected) {
+
+        String originalValue = System.getProperty(LoggerUtils.ENABLE_V2_AUDIT_LOGS);
+        IdentityEventListenerConfig listenerConfig = mock(IdentityEventListenerConfig.class);
+        when(listenerConfig.getEnable()).thenReturn(listenerEnabled);
+        try (MockedStatic<IdentityUtil> identityUtil = mockStatic(IdentityUtil.class)) {
+            identityUtil.when(() -> IdentityUtil.readEventListenerProperty(anyString(), anyString()))
+                    .thenReturn(listenerConfig);
+            System.setProperty(LoggerUtils.ENABLE_V2_AUDIT_LOGS, String.valueOf(v2AuditLogsEnabled));
+            Assert.assertEquals(expected, idpMgtAuditLogger.isEnable());
+        } finally {
+            if (originalValue == null) {
+                System.clearProperty(LoggerUtils.ENABLE_V2_AUDIT_LOGS);
+            } else {
+                System.setProperty(LoggerUtils.ENABLE_V2_AUDIT_LOGS, originalValue);
+            }
+        }
     }
 }

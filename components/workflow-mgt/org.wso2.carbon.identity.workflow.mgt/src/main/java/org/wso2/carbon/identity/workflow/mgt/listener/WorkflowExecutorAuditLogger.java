@@ -59,9 +59,6 @@ public class WorkflowExecutorAuditLogger extends AbstractWorkflowExecutorManager
     public void doPostExecuteWorkflow(WorkflowRequest workFlowRequest, WorkflowExecutorResult result) throws
             WorkflowException {
 
-        if (!isEnable()) {
-            return;
-        }
         String loggedInUser = PrivilegedCarbonContext.getThreadLocalCarbonContext().getUsername();
         if (StringUtils.isBlank(loggedInUser)) {
             loggedInUser = CarbonConstants.REGISTRY_SYSTEM_USERNAME;
@@ -89,9 +86,6 @@ public class WorkflowExecutorAuditLogger extends AbstractWorkflowExecutorManager
     public void doPostHandleCallback(String uuid, String status, Map<String, Object> additionalParams)
             throws WorkflowException {
 
-        if (!isEnable()) {
-            return;
-        }
         String loggedInUser = PrivilegedCarbonContext.getThreadLocalCarbonContext().getUsername();
         if (StringUtils.isBlank(loggedInUser)) {
             loggedInUser = CarbonConstants.REGISTRY_SYSTEM_USERNAME;
