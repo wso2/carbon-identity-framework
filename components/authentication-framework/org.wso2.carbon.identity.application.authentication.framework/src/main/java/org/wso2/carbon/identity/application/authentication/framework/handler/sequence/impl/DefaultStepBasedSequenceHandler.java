@@ -147,7 +147,7 @@ public class DefaultStepBasedSequenceHandler implements StepBasedSequenceHandler
                     LoggerUtils.triggerDiagnosticLogEvent(new DiagnosticLog.DiagnosticLogBuilder(
                             FrameworkConstants.LogConstants.AUTHENTICATION_FRAMEWORK,
                             FrameworkConstants.LogConstants.ActionIDs.HANDLE_AUTH_REQUEST)
-                            .inputParam(LogConstants.InputKeys.AUTHENTICATOR_NAME, context.getServiceProviderName())
+                            .inputParam(LogConstants.InputKeys.APPLICATION_NAME, context.getServiceProviderName())
                             .inputParam(LogConstants.InputKeys.TENANT_DOMAIN, context.getTenantDomain())
                             .inputParam(FrameworkConstants.LogConstants.STEPS, stepMap)
                             .resultMessage("Executing step-based authentication.")

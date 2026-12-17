@@ -59,6 +59,7 @@ import org.wso2.carbon.identity.application.common.util.IdentityApplicationManag
 import org.wso2.carbon.identity.application.mgt.ApplicationConstants;
 import org.wso2.carbon.identity.application.mgt.ApplicationMgtSystemConfig;
 import org.wso2.carbon.identity.application.mgt.dao.ApplicationDAO;
+import org.wso2.carbon.identity.central.log.mgt.utils.LogConstants;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 import org.wso2.carbon.identity.claim.metadata.mgt.ClaimMetadataHandler;
 import org.wso2.carbon.identity.core.util.IdentityCoreConstants;
@@ -72,6 +73,7 @@ import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
 import org.wso2.carbon.user.core.service.RealmService;
 import org.wso2.carbon.user.core.tenant.TenantManager;
 import org.wso2.carbon.user.core.util.UserCoreUtil;
+import org.wso2.carbon.utils.DiagnosticLog;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -764,6 +766,36 @@ public class DefaultStepBasedSequenceHandlerTest {
             stepBasedSequenceHandler.handle(request, response, context);
             assertFalse(context.getSequenceConfig().isCompleted());
             assertTrue(context.isRequestAuthenticated());
+        }
+    }
+
+    /**
+     * The "Executing step-based authentication." diagnostic log must carry the application name under the
+     * "application name" input key, so the central logger can recognise and skip Console app logs.
+     */
+    @Test
+    public void testStepBasedAuthDiagnosticLogUsesApplicationNameKey() throws Exception {
+
+        try (MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class);
+             MockedStatic<LoggerUtils> loggerUtils = mockStatic(LoggerUtils.class)) {
+            StepHandler stepHandler = getMockedStepHandlerForIncompleteStep(true);
+            frameworkUtils.when(FrameworkUtils::getStepHandler).thenReturn(stepHandler);
+            loggerUtils.when(LoggerUtils::isDiagnosticLogsEnabled).thenReturn(true);
+
+            StepConfig stepConfig = new StepConfig();
+            SequenceConfig sequenceConfig = new SequenceConfig();
+            sequenceConfig.getStepMap().put(1, stepConfig);
+            context.setSequenceConfig(sequenceConfig);
+            context.setServiceProviderName("Console");
+
+            stepBasedSequenceHandler.handle(request, response, context);
+
+            ArgumentCaptor<DiagnosticLog.DiagnosticLogBuilder> builderCaptor =
+                    ArgumentCaptor.forClass(DiagnosticLog.DiagnosticLogBuilder.class);
+            loggerUtils.verify(() -> LoggerUtils.triggerDiagnosticLogEvent(builderCaptor.capture()));
+            Map<String, Object> input = builderCaptor.getValue().build().getInput();
+            assertEquals(input.get(LogConstants.InputKeys.APPLICATION_NAME), "Console");
+            assertNull(input.get(LogConstants.InputKeys.AUTHENTICATOR_NAME));
         }
     }
 
