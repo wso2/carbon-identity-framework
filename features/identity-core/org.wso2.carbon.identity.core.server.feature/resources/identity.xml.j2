@@ -1426,6 +1426,14 @@
         -->
         <RemoveUsernameFromIntrospectionResponseForAppTokens>{{oauth.remove_username_from_introspection_response_for_app_tokens}}</RemoveUsernameFromIntrospectionResponseForAppTokens>
 
+        <!--
+        By enabling this property, the RemoveUsernameFromIntrospectionResponseForAppTokens configuration above
+        takes effect for application tokens regardless of the application's version.
+
+        Default value : false
+        -->
+        <RemoveUsernameFromIntrospectionResponseForAppTokensOverrideAppVersion>{{oauth.remove_username_from_introspection_response_for_app_tokens_override_app_version}}</RemoveUsernameFromIntrospectionResponseForAppTokensOverrideAppVersion>
+
         {% if oauth.enable_system_level_internal_scope_management is defined %}
         <!--
         Configuration to maintain backward compatibility to manage the internal scope - permission  binding per tenant.
