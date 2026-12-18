@@ -18,6 +18,7 @@
 
 package org.wso2.carbon.identity.application.authentication.framework.handler.step.impl;
 
+import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.collections.MapUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.lang.exception.ExceptionUtils;
@@ -49,6 +50,7 @@ import org.wso2.carbon.identity.application.authentication.framework.exception.U
 import org.wso2.carbon.identity.application.authentication.framework.exception.UserSessionException;
 import org.wso2.carbon.identity.application.authentication.framework.handler.step.StepHandler;
 import org.wso2.carbon.identity.application.authentication.framework.inbound.FrameworkClientException;
+import org.wso2.carbon.identity.application.authentication.framework.internal.core.ApplicationAuthenticatorManager;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedIdPData;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedUser;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticationResult;
@@ -62,6 +64,7 @@ import org.wso2.carbon.identity.application.authentication.framework.util.auth.s
 import org.wso2.carbon.identity.application.common.ApplicationAuthenticatorService;
 import org.wso2.carbon.identity.application.common.exception.AuthenticatorMgtException;
 import org.wso2.carbon.identity.application.common.model.ClaimMapping;
+import org.wso2.carbon.identity.application.common.model.IdentityProvider;
 import org.wso2.carbon.identity.application.common.model.LocalAuthenticatorConfig;
 import org.wso2.carbon.identity.application.common.model.Property;
 import org.wso2.carbon.identity.application.common.model.User;
@@ -87,8 +90,11 @@ import org.wso2.carbon.utils.DiagnosticLog;
 import java.io.IOException;
 import java.io.Serializable;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -119,6 +125,8 @@ public class DefaultStepHandler implements StepHandler {
     private static final Log LOG = LogFactory.getLog(DefaultStepHandler.class);
     private static volatile DefaultStepHandler instance;
     private static final String RE_CAPTCHA_USER_DOMAIN = "user-domain-recaptcha";
+    private static final String AUTHENTICATORS_QUERY_PARAM = "authenticators=";
+    private static final String OPTION_SEPARATOR = ";";
     Log audit = CarbonConstants.AUDIT_LOG;
     private static final String AUDIT_MESSAGE = "Initiator : %s | Action : %s | Target : %s | Data : { %s } | Result "
             + ": %s ";
@@ -164,7 +172,12 @@ public class DefaultStepHandler implements StepHandler {
 
         String authenticatorNames = FrameworkUtils.getAuthenticatorIdPMappingString(authConfigList);
 
-        request = hideMultiOptionURIOfPendingEnrollment(request, context);
+        /*
+         The browser carries the multi option URI of the option page it came from. When an authentication script has
+         changed the options of the step since that page was rendered, the URI offers options the step no longer has.
+         It is hidden here, before anything that builds a page out of the request reads it.
+         */
+        request = hideStaleMultiOptionURI(request, stepConfig, authenticatorNames);
 
         String loginPage = ConfigurationFacade.getInstance().getAuthenticationEndpointURL();
 
@@ -669,6 +682,80 @@ public class DefaultStepHandler implements StepHandler {
         }
     }
 
+    /**
+     * Hide the multi option URI of the request when the options it carries are not the options of the step that is
+     * being executed.
+     *
+     * The multi option URI is a snapshot of the option page of the step it was generated for, which the browser
+     * carries forward from page to page. An authentication script can change the options of a step after that page
+     * is rendered, for example by executing a step with a narrowed down option list from within onFail. The URI then
+     * offers options the current step no longer has, and picking one of them fails the login with
+     * {@code ERROR_INVALID_AUTHENTICATOR}. Every authenticator appends the URI to the page it renders, so hiding it
+     * here keeps a stale option page out of all of them.
+     *
+     * A step that keeps every authentication option the application configured for it selectable is left alone. Its
+     * option list is narrowed for display only, and a pick it does not carry is restored from the application's own
+     * step configuration rather than refused, so the wider list the URI offers is the list that step wants shown.
+     *
+     * @param request            Request of the step being executed.
+     * @param stepConfig         Configuration of the step being executed.
+     * @param authenticatorNames Option list of the current step, as it is written to the option page.
+     * @return The request as it was, or one that hides the multi option URI when it is not for the current step.
+     */
+    protected HttpServletRequest hideStaleMultiOptionURI(HttpServletRequest request, StepConfig stepConfig,
+                                                         String authenticatorNames) {
+
+        if (stepConfig != null && stepConfig.isAllAuthenticationOptionsSelectable()) {
+            return request;
+        }
+        String multiOptionURI = request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI);
+        if (StringUtils.isBlank(multiOptionURI) || StringUtils.isBlank(authenticatorNames)) {
+            return request;
+        }
+        String optionsInURI = getAuthenticatorsOfMultiOptionURI(multiOptionURI);
+        if (StringUtils.isBlank(optionsInURI) || CollectionUtils.isEqualCollection(
+                Arrays.asList(optionsInURI.split(OPTION_SEPARATOR)),
+                Arrays.asList(authenticatorNames.split(OPTION_SEPARATOR)))) {
+            return request;
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(String.format("Hiding the multi option URI, since the options it carries, %s, are not the " +
+                    "options of the current step, %s.", optionsInURI, authenticatorNames));
+        }
+        CommonAuthRequestWrapper requestWithoutMultiOptionURI = new CommonAuthRequestWrapper(request);
+        requestWithoutMultiOptionURI.setParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI, null);
+        return requestWithoutMultiOptionURI;
+    }
+
+    /**
+     * Read the option list carried in the multi option URI, in the form it is written to the option page by this
+     * class. The value is decoded, since the URI carries it encoded within the query param of the page.
+     *
+     * @param multiOptionURI Multi option URI taken from the request.
+     * @return The option list, empty when the URI does not carry one.
+     */
+    private String getAuthenticatorsOfMultiOptionURI(String multiOptionURI) {
+
+        int startIndex = multiOptionURI.indexOf(AUTHENTICATORS_QUERY_PARAM);
+        if (startIndex == -1) {
+            return StringUtils.EMPTY;
+        }
+        String options = multiOptionURI.substring(startIndex + AUTHENTICATORS_QUERY_PARAM.length());
+        int endIndex = options.indexOf('&');
+        if (endIndex != -1) {
+            options = options.substring(0, endIndex);
+        }
+        try {
+            return URLDecoder.decode(options, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            // The option list is not decodable, hence it is not compared with the options of the current step.
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Could not decode the option list carried in the multi option URI.", e);
+            }
+            return StringUtils.EMPTY;
+        }
+    }
+
     protected void handleRequestFromLoginPage(HttpServletRequest request,
                                               HttpServletResponse response, AuthenticationContext context)
             throws FrameworkException {
@@ -710,10 +797,23 @@ public class DefaultStepHandler implements StepHandler {
                             authenticator.getName().equalsIgnoreCase(requestedAuthenticator);
                 })
                 .findFirst()
-                .orElseThrow(() -> new FrameworkClientException(ERROR_INVALID_AUTHENTICATOR.getCode(),
-                String.format(ERROR_INVALID_AUTHENTICATOR.getMessage(), requestedAuthenticator)));
+                .orElse(null);
 
-        if (StringUtils.isNotBlank(selectedIdp) && stepAuthenticatorConfig.getIdps().get(selectedIdp) == null) {
+        if (stepAuthenticatorConfig == null) {
+            stepAuthenticatorConfig =
+                    restoreConfiguredAuthenticator(request, context, stepConfig, requestedAuthenticator);
+        }
+
+        if (stepAuthenticatorConfig == null) {
+            throw new FrameworkClientException(ERROR_INVALID_AUTHENTICATOR.getCode(),
+                    String.format(ERROR_INVALID_AUTHENTICATOR.getMessage(), requestedAuthenticator));
+        }
+
+        if (StringUtils.isNotBlank(selectedIdp) && getIdp(stepAuthenticatorConfig, selectedIdp) == null) {
+            restoreConfiguredIdp(context, stepConfig, stepAuthenticatorConfig, selectedIdp);
+        }
+
+        if (StringUtils.isNotBlank(selectedIdp) && getIdp(stepAuthenticatorConfig, selectedIdp) == null) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug(String.format(
                         "Application authenticators: '%s' do not contain the user selected idp: '%s'",
@@ -2000,26 +2100,187 @@ public class DefaultStepHandler implements StepHandler {
         return retryParam;
     }
 
-    /**
-     * Hide the multi option URI of the request while an enrollment is pending.
-     *
-     * @param request Request of the step being executed.
-     * @param context Authentication context.
-     * @return The request as it was, or one that hides the multi option URI while an enrollment is pending.
-     */
-    protected HttpServletRequest hideMultiOptionURIOfPendingEnrollment(HttpServletRequest request,
-                                                                       AuthenticationContext context) {
 
-        if (!context.getEndpointParams().containsKey(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR)
-                || StringUtils.isBlank(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI))) {
-            return request;
+    /**
+     * Get an identity provider of an authenticator configuration by name.
+     *
+     * @param authenticatorConfig Authenticator configuration to search.
+     * @param idpName             Name of the identity provider.
+     * @return The matching identity provider, or null when the configuration carries none.
+     */
+    private IdentityProvider getIdp(AuthenticatorConfig authenticatorConfig, String idpName) {
+
+        if (authenticatorConfig.getIdps() == null) {
+            return null;
+        }
+        return authenticatorConfig.getIdps().get(idpName);
+    }
+
+    /**
+     * Find an authenticator configuration by name.
+     *
+     * @param authenticatorList Authenticator configurations to search.
+     * @param name              Name of the authenticator.
+     * @return The matching authenticator configuration, or null.
+     */
+    private AuthenticatorConfig findAuthenticator(List<AuthenticatorConfig> authenticatorList, String name) {
+
+        if (CollectionUtils.isEmpty(authenticatorList) || StringUtils.isBlank(name)) {
+            return null;
+        }
+        return authenticatorList.stream()
+                .filter(ac -> name.equalsIgnoreCase(ac.getName()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Get the step configuration the application defined, before any authentication script narrowed it.
+     *
+     * @param context    Authentication context.
+     * @param stepConfig Configuration of the step being executed.
+     * @return The step configuration held by the authentication graph, or null when there is no script.
+     */
+    protected StepConfig getConfiguredStep(AuthenticationContext context, StepConfig stepConfig) {
+
+        if (context.getSequenceConfig() == null || context.getSequenceConfig().getAuthenticationGraph() == null) {
+            return null;
+        }
+        Map<Integer, StepConfig> configuredStepMap =
+                context.getSequenceConfig().getAuthenticationGraph().getStepMap();
+        if (MapUtils.isEmpty(configuredStepMap)) {
+            return null;
+        }
+        return configuredStepMap.get(stepConfig.getOrder());
+    }
+
+    /**
+     * Restore an authenticator the application configured for this step, but an authentication script removed from
+     * it, adding it to the live step so that the rest of the flow can resolve it.
+     *
+     * @param request                Request of the step being executed.
+     * @param context                Authentication context.
+     * @param stepConfig             Configuration of the step being executed.
+     * @param requestedAuthenticator Name of the authenticator the user selected.
+     * @return The restored authenticator configuration, or null when it cannot be restored.
+     * @throws FrameworkException If the prerequisite evaluation fails.
+     */
+    protected AuthenticatorConfig restoreConfiguredAuthenticator(HttpServletRequest request,
+                                                                 AuthenticationContext context,
+                                                                 StepConfig stepConfig,
+                                                                 String requestedAuthenticator)
+            throws FrameworkException {
+
+        if (!stepConfig.isAllAuthenticationOptionsSelectable() || StringUtils.isBlank(requestedAuthenticator)) {
+            return null;
+        }
+        StepConfig configuredStep = getConfiguredStep(context, stepConfig);
+        if (configuredStep == null) {
+            return null;
+        }
+        AuthenticatorConfig configuredAuthenticator =
+                findAuthenticator(configuredStep.getAuthenticatorList(), requestedAuthenticator);
+        if (configuredAuthenticator == null) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug(String.format("Authenticator: %s is not configured for step: %d of application: %s.",
+                        requestedAuthenticator, stepConfig.getOrder(), context.getServiceProviderName()));
+            }
+            return null;
+        }
+        // Copy, since the live step configuration is stripped when the authentication context is optimized.
+        AuthenticatorConfig restoredAuthenticator = new AuthenticatorConfig(configuredAuthenticator);
+        // The copy constructor does not carry the tenant domain, which the context optimizer needs.
+        restoredAuthenticator.setTenantDomain(context.getTenantDomain());
+        /*
+         Resolve by name, since the instance held by the authentication graph is serialized by value. An
+         authenticator that cannot be resolved leaves the selection invalid, which is reported to the user as a
+         client error, so a failure to resolve one is not raised as a server error either.
+        */
+        ApplicationAuthenticator applicationAuthenticator;
+        try {
+            applicationAuthenticator = ApplicationAuthenticatorManager.getInstance()
+                    .getApplicationAuthenticatorByName(restoredAuthenticator.getName(), context.getTenantDomain());
+        } catch (FrameworkException e) {
+            LOG.error(String.format("Error while resolving the authenticator: %s configured for step: %d.",
+                    requestedAuthenticator, stepConfig.getOrder()), e);
+            return null;
+        }
+        if (applicationAuthenticator == null) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug(String.format("Could not resolve the authenticator: %s configured for step: %d.",
+                        requestedAuthenticator, stepConfig.getOrder()));
+            }
+            return null;
+        }
+        restoredAuthenticator.setApplicationAuthenticator(applicationAuthenticator);
+        try {
+            if (!applicationAuthenticator.isSatisfyAuthenticatorPrerequisites(request, context)) {
+                if (LOG.isDebugEnabled()) {
+                    LOG.debug(String.format("Authenticator: %s does not satisfy its prerequisites for step: %d.",
+                            requestedAuthenticator, stepConfig.getOrder()));
+                }
+                return null;
+            }
+        } catch (AuthenticationFailedException e) {
+            throw new FrameworkException(e.getErrorCode(), e.getMessage(), e);
+        }
+        /*
+         The lookup this restores from accepts an entry only when its authenticator instance is loaded, so an entry
+         the step already holds under this name but could not resolve is replaced rather than kept. Leaving it would
+         let this request run on the restored copy while the next one fails to resolve the option again.
+        */
+        AuthenticatorConfig stepAuthenticator =
+                findAuthenticator(stepConfig.getAuthenticatorList(), requestedAuthenticator);
+        if (stepAuthenticator == null || stepAuthenticator.getApplicationAuthenticator() == null) {
+            List<AuthenticatorConfig> authenticatorList = stepConfig.getAuthenticatorList() == null
+                    ? new ArrayList<>() : new ArrayList<>(stepConfig.getAuthenticatorList());
+            authenticatorList.remove(stepAuthenticator);
+            authenticatorList.add(restoredAuthenticator);
+            stepConfig.setAuthenticatorList(authenticatorList);
         }
         if (LOG.isDebugEnabled()) {
-            LOG.debug(String.format("Hiding the multi option URI of the request, since enrollment with %s is " +
-                    "pending.", context.getEndpointParams().get(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR)));
+            LOG.debug(String.format("Restored the authenticator: %s configured for step: %d.",
+                    requestedAuthenticator, stepConfig.getOrder()));
         }
-        CommonAuthRequestWrapper requestWithoutMultiOptionURI = new CommonAuthRequestWrapper(request);
-        requestWithoutMultiOptionURI.setParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI, null);
-        return requestWithoutMultiOptionURI;
+        return restoredAuthenticator;
+    }
+
+    /**
+     * Restore an identity provider the application configured for the given authenticator of this step, but an
+     * authentication script removed from it.
+     *
+     * @param context                 Authentication context.
+     * @param stepConfig              Configuration of the step being executed.
+     * @param stepAuthenticatorConfig Authenticator configuration of the live step.
+     * @param selectedIdp             Name of the identity provider the user selected.
+     */
+    protected void restoreConfiguredIdp(AuthenticationContext context, StepConfig stepConfig,
+                                        AuthenticatorConfig stepAuthenticatorConfig, String selectedIdp) {
+
+        if (!stepConfig.isAllAuthenticationOptionsSelectable() || stepAuthenticatorConfig.getIdps() == null) {
+            return;
+        }
+        StepConfig configuredStep = getConfiguredStep(context, stepConfig);
+        if (configuredStep == null) {
+            return;
+        }
+        AuthenticatorConfig configuredAuthenticator =
+                findAuthenticator(configuredStep.getAuthenticatorList(), stepAuthenticatorConfig.getName());
+        if (configuredAuthenticator == null || configuredAuthenticator.getIdps() == null) {
+            return;
+        }
+        IdentityProvider configuredIdp = configuredAuthenticator.getIdps().get(selectedIdp);
+        if (configuredIdp == null) {
+            return;
+        }
+        stepAuthenticatorConfig.getIdps().put(selectedIdp, configuredIdp);
+        if (stepAuthenticatorConfig.getIdpNames() != null
+                && !stepAuthenticatorConfig.getIdpNames().contains(selectedIdp)) {
+            stepAuthenticatorConfig.getIdpNames().add(selectedIdp);
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(String.format("Restored the identity provider: %s configured for authenticator: %s of step: %d.",
+                    selectedIdp, stepAuthenticatorConfig.getName(), stepConfig.getOrder()));
+        }
     }
 }

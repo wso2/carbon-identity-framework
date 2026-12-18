@@ -48,6 +48,7 @@ public class OptimizedStepConfig implements Serializable {
     private final boolean multiOption;
     private final boolean retrying;
     private final boolean forced;
+    private final boolean allAuthenticationOptionsSelectable;
 
     private static final Log LOG = LogFactory.getLog(OptimizedStepConfig.class);
 
@@ -70,6 +71,7 @@ public class OptimizedStepConfig implements Serializable {
         this.multiOption = stepConfig.isMultiOption();
         this.retrying = stepConfig.isRetrying();
         this.forced = stepConfig.isForced();
+        this.allAuthenticationOptionsSelectable = stepConfig.isAllAuthenticationOptionsSelectable();
     }
 
     private List<OptimizedAuthenticatorConfig> getOptimizedAuthenticatorList(List<AuthenticatorConfig>
@@ -113,6 +115,7 @@ public class OptimizedStepConfig implements Serializable {
         stepConfig.setMultiOption(this.multiOption);
         stepConfig.setRetrying(this.retrying);
         stepConfig.setForced(this.forced);
+        stepConfig.setAllAuthenticationOptionsSelectable(this.allAuthenticationOptionsSelectable);
         return stepConfig;
     }
 }
