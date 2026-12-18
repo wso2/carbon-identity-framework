@@ -255,6 +255,7 @@
   "oauth.resolve_signing_key_by_kid": true,
   "oauth.use_client_id_as_sub_claim_for_app_tokens": true,
   "oauth.remove_username_from_introspection_response_for_app_tokens": true,
+  "oauth.remove_username_from_introspection_response_for_app_tokens_override_app_version": false,
 
   "oauth.extensions.callback_handlers": [
       {
