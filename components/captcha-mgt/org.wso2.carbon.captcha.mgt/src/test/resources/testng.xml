@@ -21,6 +21,7 @@
 <suite name="org.wso2.carbon.captcha.mgt.suite">
     <test name="org.wso2.carbon.captcha.mgt.tests" preserve-order="true" parallel="false">
         <classes>
+            <class name="org.wso2.carbon.captcha.mgt.util.CaptchaUtilTest"/>
         </classes>
     </test>
 </suite>
