@@ -488,4 +488,21 @@ public class SecretManagerTest {
             when(mockCryptoUtil.base64DecodeAndDecrypt(cipherText)).thenReturn(SAMPLE_SECRET_VALUE1.getBytes());
         }
     }
+
+    @Test(priority = 28)
+    public void testUpdateSecretValueWithNullValue() throws Exception {
+
+        SecretType secretType = secretManager.addSecretType(getSampleSecretTypeAdd(SAMPLE_SECRET_TYPE_NAME1,
+                SAMPLE_SECRET_TYPE_DESCRIPTION1));
+        Secret secretAdd = getSampleSecretAdd(SAMPLE_SECRET_NAME1, SAMPLE_SECRET_VALUE1);
+        encryptSecret(secretAdd.getSecretValue());
+        secretManager.addSecret(secretType.getName(), secretAdd);
+
+        try {
+            secretManager.updateSecretValue(secretType.getName(), SAMPLE_SECRET_NAME1, null);
+            Assert.fail("A null secret value should be rejected.");
+        } catch (SecretManagementClientException e) {
+            assertEquals(e.getErrorCode(), "SECRETM_00025");
+        }
+    }
 }
