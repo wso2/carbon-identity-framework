@@ -37,6 +37,7 @@ import org.wso2.carbon.identity.user.store.configuration.dto.UserStoreDTO;
 import org.wso2.carbon.identity.user.store.configuration.internal.UserStoreConfigComponent;
 import org.wso2.carbon.identity.user.store.configuration.internal.UserStoreConfigListenersHolder;
 import org.wso2.carbon.identity.user.store.configuration.listener.UserStoreConfigListener;
+import org.wso2.carbon.identity.user.store.configuration.model.ConnectionUrlProperty;
 import org.wso2.carbon.user.api.Property;
 import org.wso2.carbon.user.api.RealmConfiguration;
 import org.wso2.carbon.user.api.UserStoreClientException;
@@ -52,16 +53,22 @@ import org.wso2.carbon.utils.multitenancy.MultitenantConstants;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -96,18 +103,26 @@ public class SecondaryUserStoreConfigurationUtil {
 
     private static final Set<String> DENIED_PROPERTIES = new HashSet<>(Arrays.asList(DENIED_CONNECTION_URL_PROPERTIES));
 
-    // H2 JDBC URL prefixes. Anything other than the in memory and server forms is file backed.
-    private static final String H2_URL_PREFIX = "jdbc:h2:";
-
     private static final Pattern CONNECTION_URL_PROPERTY_VALUE_PATTERN =
             Pattern.compile(CONNECTION_URL_PROPERTY_VALUE_REGEX);
 
     private static final Pattern VALIDATION_QUERY_PATTERN = Pattern.compile(VALIDATION_QUERY_REGEX);
 
-    /**
-     * Statement terminator. A validation query may end with one, but may not contain one anywhere else.
-     */
     private static final String STATEMENT_TERMINATOR = ";";
+
+    private static final String CONNECTION_URL_VALIDATION_CONFIG = "ConnectionURLValidation";
+    private static final String CONNECTION_URL_ALLOWED_PROPERTY = "AllowedProperty";
+
+    private static final String JDBC_URL_PREFIX = "jdbc:";
+    private static final String H2_DATABASE_TYPE = "h2";
+    private static final String SQLSERVER_DATABASE_TYPE = "sqlserver";
+
+    private static final List<String> SUPPORTED_DATABASE_TYPES = Collections.unmodifiableList(Arrays.asList(
+            H2_DATABASE_TYPE, "mysql", "mariadb", "postgresql", "oracle", SQLSERVER_DATABASE_TYPE, "db2"));
+
+    private static final String CONNECTION_URL_PART_SEPARATOR_REGEX = "[;?&(),:/]";
+
+    private static final Pattern SQLSERVER_BRACED_VALUE_PATTERN = Pattern.compile("=\\s*\\{(?:[^}]|\\}\\})*\\}");
 
     private SecondaryUserStoreConfigurationUtil() {
 
@@ -879,7 +894,8 @@ public class SecondaryUserStoreConfigurationUtil {
     }
 
     /**
-     * Validates the properties of an H2 connection URL. Connection URLs of other drivers are not validated.
+     * Validates the properties of a JDBC connection URL. H2 URLs get the full H2 rules; URLs of the other supported
+     * drivers are checked against the driver's allowed list, and only when one is configured.
      *
      * @param connectionUrl The connection URL to validate.
      * @throws IdentityUserStoreMgtException If the URL carries an escaped semicolon, an unsupported property
@@ -891,19 +907,16 @@ public class SecondaryUserStoreConfigurationUtil {
         if (StringUtils.isBlank(connectionUrl)) {
             return;
         }
-        if (!connectionUrl.trim().toLowerCase(Locale.ENGLISH).startsWith(H2_URL_PREFIX)) {
+        String databaseType = getDatabaseType(connectionUrl);
+        if (databaseType == null) {
             return;
         }
-
-        // File backed URLs are validated like any other. H2 always appends its own .mv.db suffix to the
-        // path, so a file URL cannot place a file of a chosen type, and a file database is the documented
-        // form for a secondary JDBC user store. What makes a URL dangerous is its properties, checked below.
-        if (connectionUrl.contains(ESCAPED_SEMICOLON)) {
-            throw new IdentityUserStoreClientException("Escaped semicolons are not allowed in the connection URL.");
+        Set<String> allowedProperties = getAllowedConnectionUrlProperties(databaseType);
+        // Drivers other than H2 are validated only when an allowed list is configured for them.
+        if (!H2_DATABASE_TYPE.equals(databaseType) && allowedProperties.isEmpty()) {
+            return;
         }
-
-        // Everything before the first separator is the database locator, the rest are properties.
-        validateH2Properties(connectionUrl.split(CONNECTION_URL_PROPERTY_SEPARATOR), 1);
+        validateDriverProperties(databaseType, parseConnectionUrl(databaseType, connectionUrl), allowedProperties);
     }
 
     /**
@@ -914,7 +927,7 @@ public class SecondaryUserStoreConfigurationUtil {
      * so the settings named here are held to the same rules.
      *
      * @param connectionProperties Value of the connectionProperties user store property. May be null or empty.
-     * @param connectionUrl        Connection URL of the same user store, used to scope this to H2.
+     * @param connectionUrl        Connection URL of the same user store, used to find the driver.
      * @throws IdentityUserStoreMgtException If a property carries an unsupported value or is not allowed.
      */
     public static void validateConnectionProperties(String connectionProperties, String connectionUrl)
@@ -923,11 +936,16 @@ public class SecondaryUserStoreConfigurationUtil {
         if (StringUtils.isBlank(connectionProperties) || StringUtils.isBlank(connectionUrl)) {
             return;
         }
-        if (!connectionUrl.trim().toLowerCase(Locale.ENGLISH).startsWith(H2_URL_PREFIX)) {
+        String databaseType = getDatabaseType(connectionUrl);
+        if (databaseType == null) {
             return;
         }
-        // Unlike a connection URL there is no locator to skip, so every segment is a property.
-        validateH2Properties(connectionProperties.split(CONNECTION_URL_PROPERTY_SEPARATOR), 0);
+        Set<String> allowedProperties = getAllowedConnectionUrlProperties(databaseType);
+        // Drivers other than H2 are validated only when an allowed list is configured for them.
+        if (!H2_DATABASE_TYPE.equals(databaseType) && allowedProperties.isEmpty()) {
+            return;
+        }
+        validateDriverProperties(databaseType, parseConnectionProperties(connectionProperties), allowedProperties);
     }
 
     /**
@@ -952,75 +970,214 @@ public class SecondaryUserStoreConfigurationUtil {
     }
 
     /**
-     * Applies the H2 property rules to name and value pairs taken from a connection URL or from
-     * connectionProperties.
+     * Returns the database type of a JDBC connection URL, e.g. mysql for jdbc:mysql://host/db.
      *
-     * @param segments   Separator delimited name and value pairs.
-     * @param firstIndex Index of the first segment that is a property.
-     * @throws IdentityUserStoreMgtException If a property carries an unsupported value or is not allowed.
+     * @param connectionUrl Connection URL.
+     * @return Database type, or null when the URL is not a JDBC URL of a supported database.
      */
-    private static void validateH2Properties(String[] segments, int firstIndex)
+    private static String getDatabaseType(String connectionUrl) {
+
+        String normalizedUrl = connectionUrl.trim().toLowerCase(Locale.ENGLISH);
+        String databaseType = StringUtils.substringBetween(normalizedUrl, JDBC_URL_PREFIX, ":");
+        if (!normalizedUrl.startsWith(JDBC_URL_PREFIX) || !SUPPORTED_DATABASE_TYPES.contains(databaseType)) {
+            return null;
+        }
+        return databaseType;
+    }
+
+    /**
+     * Reads the properties of a connection URL in the URL format of its database.
+     *
+     * @param databaseType  Database type of the URL.
+     * @param connectionUrl Connection URL.
+     * @return Properties in URL order.
+     * @throws IdentityUserStoreMgtException If an H2 URL hides a property behind an escaped semicolon.
+     */
+    private static List<ConnectionUrlProperty> parseConnectionUrl(String databaseType, String connectionUrl)
             throws IdentityUserStoreMgtException {
 
-        Set<String> allowedProperties = getAllowedConnectionUrlProperties();
+        if (H2_DATABASE_TYPE.equals(databaseType)) {
+            // File backed URLs are validated like any other. H2 always appends its own .mv.db suffix to the
+            // path, so a file URL cannot place a file of a chosen type, and a file database is the documented
+            // form for a secondary JDBC user store. What makes a URL dangerous is its properties, checked below.
+            // H2 reads '\;' as a ';' inside a value, which would hide a property from the split below.
+            if (connectionUrl.contains(ESCAPED_SEMICOLON)) {
+                throw new IdentityUserStoreClientException(
+                        "Escaped semicolons are not allowed in the connection URL.");
+            }
+            // Everything before the first separator is the database locator, the rest are properties.
+            String[] segments = connectionUrl.split(CONNECTION_URL_PROPERTY_SEPARATOR);
+            return getProperties(databaseType, Arrays.copyOfRange(segments, 1, segments.length));
+        }
+        String urlProperties = connectionUrl;
+        if (SQLSERVER_DATABASE_TYPE.equals(databaseType)) {
+            // SQL Server reads a {...} value as one value that may hold ';', so its content is not a property.
+            urlProperties = SQLSERVER_BRACED_VALUE_PATTERN.matcher(connectionUrl)
+                    .replaceAll(CONNECTION_URL_PROPERTY_KEY_VALUE_SEPARATOR);
+        }
+        return getProperties(databaseType, urlProperties.split(CONNECTION_URL_PART_SEPARATOR_REGEX));
+    }
 
-        for (int i = firstIndex; i < segments.length; i++) {
-            if (StringUtils.isBlank(segments[i])) {
+    /**
+     * Reads connectionProperties the way the Tomcat pool does: java.util.Properties syntax with ';' as a line break,
+     * so ':' and whitespace also end a name and unicode escapes are decoded.
+     *
+     * @param connectionProperties Value of the connectionProperties user store property.
+     * @return Properties the pool hands the driver.
+     * @throws IdentityUserStoreMgtException If the value is not valid properties syntax.
+     */
+    private static List<ConnectionUrlProperty> parseConnectionProperties(String connectionProperties)
+            throws IdentityUserStoreMgtException {
+
+        Properties poolProperties = new Properties();
+        try {
+            poolProperties.load(new StringReader(connectionProperties.replace(';', '\n')));
+        } catch (IOException | IllegalArgumentException e) {
+            throw new IdentityUserStoreClientException("The connection properties are not in a valid format.");
+        }
+        List<ConnectionUrlProperty> properties = new ArrayList<>();
+        for (String name : poolProperties.stringPropertyNames()) {
+            properties.add(new ConnectionUrlProperty(name.trim(), poolProperties.getProperty(name).trim()));
+        }
+        return properties;
+    }
+
+    /**
+     * Turns connection URL parts into properties. An H2 part without '=' is still a setting;
+     * for other databases it is not a property, and names are URL decoded as their drivers do.
+     *
+     * @param databaseType Database type the parts belong to.
+     * @param parts        Separator delimited parts.
+     * @return Properties in order.
+     */
+    private static List<ConnectionUrlProperty> getProperties(String databaseType, String[] parts) {
+
+        boolean isH2 = H2_DATABASE_TYPE.equals(databaseType);
+        List<ConnectionUrlProperty> properties = new ArrayList<>();
+        for (String part : parts) {
+            if (StringUtils.isBlank(part) || (!isH2 && !part.contains(CONNECTION_URL_PROPERTY_KEY_VALUE_SEPARATOR))) {
                 continue;
             }
-            String property = segments[i].trim();
-            int separatorIndex = property.indexOf(CONNECTION_URL_PROPERTY_KEY_VALUE_SEPARATOR);
-            String propertyName = separatorIndex < 0 ? property : property.substring(0, separatorIndex);
-            propertyName = propertyName.trim();
-            String propertyValue = separatorIndex < 0 ? "" : property.substring(separatorIndex + 1).trim();
-            // H2 evaluates a property value as an expression, so it has to be restricted to a literal.
-            if (!CONNECTION_URL_PROPERTY_VALUE_PATTERN.matcher(propertyValue).matches()) {
-                if (LOG.isDebugEnabled()) {
-                    LOG.debug("Rejected an unsupported value for the connection property: " + propertyName);
+            String name = StringUtils.substringBefore(part, CONNECTION_URL_PROPERTY_KEY_VALUE_SEPARATOR).trim();
+            String value = StringUtils.substringAfter(part, CONNECTION_URL_PROPERTY_KEY_VALUE_SEPARATOR).trim();
+            properties.add(new ConnectionUrlProperty(isH2 ? name : urlDecode(name).trim(), value));
+        }
+        return properties;
+    }
+
+    /**
+     * Checks properties against the rules of their database: for H2 a literal value and the fixed denied names,
+     * and for every database the allowed list.
+     *
+     * @param databaseType      Database type the properties belong to.
+     * @param properties        Properties from a connection URL or connectionProperties.
+     * @param allowedProperties Allowed property names of the database, lower cased.
+     * @throws IdentityUserStoreMgtException If a property carries an unsupported value or is not allowed.
+     */
+    private static void validateDriverProperties(String databaseType, List<ConnectionUrlProperty> properties,
+                                                 Set<String> allowedProperties)
+            throws IdentityUserStoreMgtException {
+
+        boolean isH2 = H2_DATABASE_TYPE.equals(databaseType);
+        for (ConnectionUrlProperty property : properties) {
+            String propertyName = property.getName();
+            String normalizedName = propertyName.toLowerCase(Locale.ENGLISH);
+            if (isH2) {
+                // H2 evaluates a property value as an expression, so it has to be restricted to a literal.
+                if (!CONNECTION_URL_PROPERTY_VALUE_PATTERN.matcher(property.getValue()).matches()) {
+                    if (LOG.isDebugEnabled()) {
+                        LOG.debug("Rejected an unsupported value for the connection property: " + propertyName);
+                    }
+                    throw new IdentityUserStoreClientException("The value given for the connection property '"
+                            + propertyName + "' is not allowed. Values may contain letters, digits, and the "
+                            + "characters _ . , + - only.");
                 }
-                throw new IdentityUserStoreClientException("The value given for the connection property '"
-                        + propertyName + "' is not allowed. Values may contain letters, digits, and the characters "
-                        + "_ . , + - only.");
+                if (DENIED_PROPERTIES.contains(normalizedName)) {
+                    throw new IdentityUserStoreClientException("The connection property '" + propertyName
+                            + "' is never allowed.");
+                }
             }
-            if (DENIED_PROPERTIES.contains(propertyName.toLowerCase(Locale.ENGLISH))) {
-                throw new IdentityUserStoreClientException("The connection property '" + propertyName
-                        + "' is never allowed.");
-            }
-            if (allowedProperties.isEmpty()) {
-                // Misconfiguration, already logged. The escaped semicolon and value rules still hold.
+            // An empty list is only possible for H2 when the shipped defaults are missing, which is logged.
+            if (allowedProperties.isEmpty() || allowedProperties.contains(normalizedName)) {
                 continue;
             }
-            if (!allowedProperties.contains(propertyName.toLowerCase(Locale.ENGLISH))) {
-                if (LOG.isDebugEnabled()) {
-                    LOG.debug("Rejected a connection property that is not allowed: " + propertyName);
-                }
-                throw new IdentityUserStoreClientException("The connection property '" + propertyName
-                        + "' is not allowed. Allowed properties can be extended through the '"
-                        + ALLOWED_CONNECTION_URL_PROPERTY_CONFIG + "' configuration.");
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Rejected a connection property that is not allowed: " + propertyName);
             }
+            throw new IdentityUserStoreClientException("The connection property '" + propertyName
+                    + "' is not allowed. Allowed properties can be extended through the '"
+                    + getAllowedPropertyConfig(databaseType) + "' configuration.");
         }
     }
 
     /**
-     * Reads the allowed H2 connection URL property names from identity.xml.
+     * Reads a database's allowed connection URL property names from identity.xml. An empty H2 list is logged as a
+     * misconfiguration.
      *
-     * @return Allowed property names, lower cased. Empty if the configuration is missing.
+     * @param databaseType Database type.
+     * @return Allowed property names, lower cased. Empty means none are configured.
      */
-    private static Set<String> getAllowedConnectionUrlProperties() {
+    private static Set<String> getAllowedConnectionUrlProperties(String databaseType) {
 
-        Set<String> allowedProperties = new HashSet<>();
-        for (String property : IdentityUtil.getPropertyAsList(ALLOWED_CONNECTION_URL_PROPERTY_CONFIG)) {
-            if (StringUtils.isNotBlank(property)) {
-                allowedProperties.add(property.trim().toLowerCase(Locale.ENGLISH));
-            }
-        }
-        if (allowedProperties.isEmpty()) {
+        Set<String> allowedProperties = getConfiguredNames(getAllowedPropertyConfig(databaseType));
+        if (H2_DATABASE_TYPE.equals(databaseType) && allowedProperties.isEmpty()) {
             LOG.error("No user store connection URL properties are configured under '"
                     + ALLOWED_CONNECTION_URL_PROPERTY_CONFIG + "'. The shipped defaults are missing from "
                     + "identity.xml, so connection URL property names cannot be checked. Escaped semicolons and "
                     + "unsupported property values are still rejected.");
         }
         return allowedProperties;
+    }
+
+    /**
+     * Returns the identity.xml path of a database's allowed connection URL property names.
+     *
+     * @param databaseType JDBC sub protocol of the driver, e.g. mysql.
+     * @return Config path: ConnectionURLValidation.AllowedProperty for H2, e.g.
+     *         ConnectionURLValidation.mysql.AllowedProperty for others.
+     */
+    private static String getAllowedPropertyConfig(String databaseType) {
+
+        if (H2_DATABASE_TYPE.equals(databaseType)) {
+            return ALLOWED_CONNECTION_URL_PROPERTY_CONFIG;
+        }
+        return CONNECTION_URL_VALIDATION_CONFIG + "." + databaseType + "." + CONNECTION_URL_ALLOWED_PROPERTY;
+    }
+
+    /**
+     * Reads a list of names from identity.xml.
+     *
+     * @param configPath identity.xml path.
+     * @return Names, trimmed and lower cased.
+     */
+    private static Set<String> getConfiguredNames(String configPath) {
+
+        Set<String> names = new HashSet<>();
+        List<String> configuredNames = IdentityUtil.getPropertyAsList(configPath);
+        if (configuredNames == null) {
+            return names;
+        }
+        for (String name : configuredNames) {
+            if (StringUtils.isNotBlank(name)) {
+                names.add(name.trim().toLowerCase(Locale.ENGLISH));
+            }
+        }
+        return names;
+    }
+
+    /**
+     * URL decodes a value as the drivers do, returning it unchanged when it is not valid URL encoding.
+     *
+     * @param value Value to decode.
+     * @return Decoded value.
+     */
+    private static String urlDecode(String value) {
+
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+        } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+            return value;
+        }
     }
 
     /**
