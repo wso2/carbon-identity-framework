@@ -49,14 +49,24 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
 
     private static final Log log = LogFactory.getLog(CachedBackedConfigurationDAO.class);
     private final ConfigurationDAO configurationDAO;
-    private final ResourceByIdCache resourceByIdCache;
-    private final ResourceByNameCache resourceByNameCache;
 
     public CachedBackedConfigurationDAO(ConfigurationDAO configurationDAO) {
-    
+
+        /* The resource caches are not created here. This DAO is built while the configuration management component
+         activates, which can happen before identity core has loaded the identity.xml cache configuration. A cache
+         created at that point would never pick up the [[cache.manager]] timeout and capacity. The caches are created
+         on first use instead, by which time identity core has loaded the configuration. */
         this.configurationDAO = configurationDAO;
-        this.resourceByIdCache = ResourceByIdCache.getInstance();
-        this.resourceByNameCache = ResourceByNameCache.getInstance();
+    }
+
+    private ResourceByIdCache getResourceByIdCache() {
+
+        return ResourceByIdCache.getInstance();
+    }
+
+    private ResourceByNameCache getResourceByNameCache() {
+
+        return ResourceByNameCache.getInstance();
     }
 
     @Override
@@ -325,7 +335,7 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
             throws ConfigurationManagementException {
 
         ResourceByIdCacheKey resourceByIdCacheKey = new ResourceByIdCacheKey(resourceId, tenantDomain);
-        ResourceCacheEntry resourceCacheEntry = resourceByIdCache.getValueFromCache(resourceByIdCacheKey);
+        ResourceCacheEntry resourceCacheEntry = getResourceByIdCache().getValueFromCache(resourceByIdCacheKey);
         if (resourceCacheEntry != null) {
             if (log.isDebugEnabled()) {
                 String message = String.format("Entry found from Resource by id cache. Resource id: %s., Tenant " +
@@ -341,7 +351,7 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
             throws ConfigurationManagementException {
 
         ResourceByNameCacheKey resourceByNameCacheKey = new ResourceByNameCacheKey(resourceName, tenantDomain);
-        ResourceCacheEntry resourceCacheEntry = resourceByNameCache.getValueFromCache(resourceByNameCacheKey);
+        ResourceCacheEntry resourceCacheEntry = getResourceByNameCache().getValueFromCache(resourceByNameCacheKey);
         if (resourceCacheEntry != null) {
             if (log.isDebugEnabled()) {
                 String message = String.format("Entry found from Resource by name cache. Resource id: %s., Tenant" +
@@ -369,8 +379,8 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
                     resource.getResourceId(), resource.getTenantDomain());
             log.debug(message);
         }
-        resourceByIdCache.addToCacheOnRead(resourceByIdCacheKey, resourceCacheEntry);
-        resourceByNameCache.addToCacheOnRead(resourceByNameCacheKey, resourceCacheEntry);
+        getResourceByIdCache().addToCacheOnRead(resourceByIdCacheKey, resourceCacheEntry);
+        getResourceByNameCache().addToCacheOnRead(resourceByNameCacheKey, resourceCacheEntry);
     }
     private void addResourceToCache(Resource resource) throws ConfigurationManagementException {
 
@@ -388,8 +398,8 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
                     resource.getResourceId(), resource.getTenantDomain());
             log.debug(message);
         }
-        resourceByIdCache.addToCache(resourceByIdCacheKey, resourceCacheEntry);
-        resourceByNameCache.addToCache(resourceByNameCacheKey, resourceCacheEntry);
+        getResourceByIdCache().addToCache(resourceByIdCacheKey, resourceCacheEntry);
+        getResourceByNameCache().addToCache(resourceByNameCacheKey, resourceCacheEntry);
     }
 
     private void deleteResourceFromCache(Resource resource) throws ConfigurationManagementException {
@@ -409,8 +419,8 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
             log.debug(message);
         }
 
-        resourceByIdCache.clearCacheEntry(resourceByIdCacheKey);
-        resourceByNameCache.clearCacheEntry(resourceByNameCacheKey);
+        getResourceByIdCache().clearCacheEntry(resourceByIdCacheKey);
+        getResourceByNameCache().clearCacheEntry(resourceByNameCacheKey);
     }
 
     private void deleteCacheByResourceId(String resourceId, int tenantId) throws ConfigurationManagementException {
