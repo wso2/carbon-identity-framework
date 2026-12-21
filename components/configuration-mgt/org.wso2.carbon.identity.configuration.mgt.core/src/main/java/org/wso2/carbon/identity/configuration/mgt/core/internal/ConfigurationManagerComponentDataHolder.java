@@ -38,6 +38,7 @@ public class ConfigurationManagerComponentDataHolder {
     private static boolean useCreatedTime = false;
 
     private boolean configurationManagementEnabled;
+    private volatile boolean identityCoreInitialized;
     private RealmService realmService;
     private OrganizationManager organizationManager;
     private OrgResourceResolverService orgResourceResolverService;
@@ -66,6 +67,21 @@ public class ConfigurationManagerComponentDataHolder {
     public void setConfigurationManagementEnabled(boolean configurationManagementEnabled) {
 
         this.configurationManagementEnabled = configurationManagementEnabled;
+    }
+
+    /**
+     * Whether identity core has finished initializing. The identity.xml cache configuration is loaded by then.
+     *
+     * @return True if identity core has been initialized.
+     */
+    public boolean isIdentityCoreInitialized() {
+
+        return identityCoreInitialized;
+    }
+
+    public void setIdentityCoreInitialized(boolean identityCoreInitialized) {
+
+        this.identityCoreInitialized = identityCoreInitialized;
     }
 
     public RealmService getRealmService() {

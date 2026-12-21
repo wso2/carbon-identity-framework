@@ -55,8 +55,20 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
         /* The resource caches are not created here. This DAO is built while the configuration management component
          activates, which can happen before identity core has loaded the identity.xml cache configuration. A cache
          created at that point would never pick up the [[cache.manager]] timeout and capacity. The caches are created
-         on first use instead, by which time identity core has loaded the configuration. */
+         on first use, and are not used until identity core is initialized. See isCacheAvailable(). */
         this.configurationDAO = configurationDAO;
+    }
+
+    /**
+     * The resource caches read their configuration once, when they are created, and identity core loads that
+     * configuration. Until identity core is initialized the caches are bypassed and the database is used directly, so
+     * that a caller which uses this DAO early in the server startup cannot create them without their configuration.
+     *
+     * @return True if the resource caches can be used.
+     */
+    private boolean isCacheAvailable() {
+
+        return ConfigurationManagerComponentDataHolder.getInstance().isIdentityCoreInitialized();
     }
 
     private ResourceByIdCache getResourceByIdCache() {
@@ -334,6 +346,9 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
     private Resource getResourceFromCacheById(String resourceId, String tenantDomain)
             throws ConfigurationManagementException {
 
+        if (!isCacheAvailable()) {
+            return null;
+        }
         ResourceByIdCacheKey resourceByIdCacheKey = new ResourceByIdCacheKey(resourceId, tenantDomain);
         ResourceCacheEntry resourceCacheEntry = getResourceByIdCache().getValueFromCache(resourceByIdCacheKey);
         if (resourceCacheEntry != null) {
@@ -350,6 +365,9 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
     private Resource getResourceFromCacheByName(String resourceName, String tenantDomain)
             throws ConfigurationManagementException {
 
+        if (!isCacheAvailable()) {
+            return null;
+        }
         ResourceByNameCacheKey resourceByNameCacheKey = new ResourceByNameCacheKey(resourceName, tenantDomain);
         ResourceCacheEntry resourceCacheEntry = getResourceByNameCache().getValueFromCache(resourceByNameCacheKey);
         if (resourceCacheEntry != null) {
@@ -365,7 +383,7 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
 
     private void addResourceToCacheOnRead(Resource resource) throws ConfigurationManagementException {
 
-        if (resource == null) {
+        if (resource == null || !isCacheAvailable()) {
             return;
         }
         ResourceByIdCacheKey resourceByIdCacheKey = new ResourceByIdCacheKey(resource.getResourceId(),
@@ -384,7 +402,7 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
     }
     private void addResourceToCache(Resource resource) throws ConfigurationManagementException {
 
-        if (resource == null) {
+        if (resource == null || !isCacheAvailable()) {
             return;
         }
         ResourceByIdCacheKey resourceByIdCacheKey = new ResourceByIdCacheKey(resource.getResourceId(),
@@ -404,7 +422,7 @@ public class CachedBackedConfigurationDAO implements ConfigurationDAO {
 
     private void deleteResourceFromCache(Resource resource) throws ConfigurationManagementException {
 
-        if (resource == null) {
+        if (resource == null || !isCacheAvailable()) {
             return;
         }
         ResourceByIdCacheKey resourceByIdCacheKey = new ResourceByIdCacheKey(resource.getResourceId(),
