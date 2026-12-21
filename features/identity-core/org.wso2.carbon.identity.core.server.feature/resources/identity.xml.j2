@@ -5672,6 +5672,52 @@
         <HandleFailCompletedAuthenticatorStatus>{{app_native_authentication.handle_fail_completed_authenticator_status}}</HandleFailCompletedAuthenticatorStatus>
     </AppNativeAuthentication>
 
+    <!--
+        Allowed property names in an H2 secondary user store connection URL. Any name not listed is
+        rejected, because H2 executes connection URL properties. The list is in default.json, under
+        user_store_mgt.connection_url_validation.default_allowed_properties.
+
+        To allow more, without replacing the defaults:
+
+        [user_store_mgt.connection_url_validation.h2]
+        allowed_properties = ["COLLATION"]
+
+        The earlier [user_store_mgt.connection_url_validation] allowed_properties key is mapped to the h2 one
+        in key-mappings.json.
+
+        Other drivers (mysql, mariadb, postgresql, oracle, sqlserver, db2) are validated only when
+        allowed_properties is set for them. The list then holds every allowed name, and any other name in the
+        connection URL or connectionProperties is rejected:
+
+        [user_store_mgt.connection_url_validation.postgresql]
+        allowed_properties = ["ssl", "sslmode"]
+
+        Keys of the URL address forms count as names too. A MySQL or MariaDB list must also hold host, port,
+        protocol, type and address for (host=...) and address=(...) URLs, and an Oracle list must hold the
+        connect descriptor keys it uses, e.g. DESCRIPTION, ADDRESS, PROTOCOL, HOST, PORT, CONNECT_DATA and
+        SERVICE_NAME.
+    -->
+    {% if user_store_mgt.connection_url_validation.default_allowed_properties is defined
+        or user_store_mgt.connection_url_validation.h2.allowed_properties is defined %}
+    <ConnectionURLValidation>
+        {% for allowed_property in user_store_mgt.connection_url_validation.default_allowed_properties %}
+        <AllowedProperty>{{allowed_property}}</AllowedProperty>
+        {% endfor %}
+        {% for allowed_property in user_store_mgt.connection_url_validation.h2.allowed_properties %}
+        <AllowedProperty>{{allowed_property}}</AllowedProperty>
+        {% endfor %}
+        {% for database_type, database_config in user_store_mgt.connection_url_validation.items() %}
+        {% if database_type != "h2" and database_config.allowed_properties is defined %}
+        <{{database_type}}>
+            {% for allowed_property in database_config.allowed_properties %}
+            <AllowedProperty>{{allowed_property}}</AllowedProperty>
+            {% endfor %}
+        </{{database_type}}>
+        {% endif %}
+        {% endfor %}
+    </ConnectionURLValidation>
+    {% endif %}
+
     <!-- Circuit Breaker configuration -->
     <CircuitBreaker>
         <!-- Master switch. Set to false to disable the circuit breaker globally across all tenants and services. -->
