@@ -61,6 +61,10 @@
             {
               "name": "urn:ietf:params:oauth:grant-type:device_code",
               "displayName": "device code"
+            },
+            {
+              "name": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "displayName": "token exchange"
             }
           ]
         }
