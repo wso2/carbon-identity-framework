@@ -86,10 +86,14 @@ BEGIN
 	SET @operationCleanUpTempTableCount = 1;
 	SET @cleanUpCompleted = 1;
 
+	-- EXPIRY_TIME and TIME_CREATED hold nanoseconds since the epoch (UTC). BIGINT(<timestamp>) would return the
+	-- yyyymmddhhmmss digits instead, so the cut-off times are converted to epoch nanoseconds here.
 	-- Expired Session data older than 120 minutes(2 hours) will be removed.
-	SET @sessionCleanupTime = BIGINT(CURRENT TIMESTAMP - (2) HOUR);
+	SET @sessionCleanupTime = ((BIGINT(DAYS(CURRENT TIMESTAMP - CURRENT TIMEZONE - (2) HOUR) - DAYS('1970-01-01'))
+		* 86400 + MIDNIGHT_SECONDS(CURRENT TIMESTAMP - CURRENT TIMEZONE - (2) HOUR)) * 1000000000);
 	-- Operational data older than 720 minutes(12 h) will be removed.
-	SET @operationCleanupTime = BIGINT(CURRENT TIMESTAMP - (12) HOUR);
+	SET @operationCleanupTime = ((BIGINT(DAYS(CURRENT TIMESTAMP - CURRENT TIMEZONE - (12) HOUR) - DAYS('1970-01-01'))
+		* 86400 + MIDNIGHT_SECONDS(CURRENT TIMESTAMP - CURRENT TIMEZONE - (12) HOUR)) * 1000000000);
 
 	SET @SQL_SAFE_UPDATES = 0;
 	SET @OLD_SQL_SAFE_UPDATES=@SQL_SAFE_UPDATES;
