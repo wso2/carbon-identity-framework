@@ -29,6 +29,7 @@ import org.testng.annotations.AfterClass;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Listeners;
 import org.testng.annotations.Test;
 import org.wso2.carbon.context.CarbonContext;
@@ -48,6 +49,7 @@ import org.wso2.carbon.identity.core.util.IdentityTenantUtil;
 import org.wso2.carbon.identity.core.util.IdentityUtil;
 import org.wso2.carbon.identity.organization.management.service.OrganizationManager;
 import org.wso2.carbon.identity.organization.management.service.util.OrganizationManagementUtil;
+import org.wso2.carbon.identity.role.v2.mgt.core.RoleConstants;
 import org.wso2.carbon.identity.role.v2.mgt.core.exception.IdentityRoleManagementClientException;
 import org.wso2.carbon.identity.role.v2.mgt.core.exception.IdentityRoleManagementException;
 import org.wso2.carbon.identity.role.v2.mgt.core.exception.IdentityRoleManagementServerException;
@@ -65,6 +67,7 @@ import org.wso2.carbon.user.api.AuthorizationManager;
 import org.wso2.carbon.user.api.RealmConfiguration;
 import org.wso2.carbon.user.api.UserRealm;
 import org.wso2.carbon.user.api.UserStoreException;
+import org.wso2.carbon.user.core.UserStoreConfigConstants;
 import org.wso2.carbon.user.core.authorization.AuthorizationCache;
 import org.wso2.carbon.user.core.authorization.JDBCAuthorizationManager;
 import org.wso2.carbon.user.core.common.UserRolesCache;
@@ -1365,6 +1368,115 @@ public class RoleDAOTest {
         String secondUser = users.get(1).getName();
         assert userNamesList.contains(firstUser);
         assert userNamesList.contains(secondUser);
+    }
+
+    @Test
+    public void testGetUserCountOfRoles() throws Exception {
+
+        RoleDAOImpl roleDAO = spy(new RoleDAOImpl());
+        mockCacheClearing(roleDAO);
+        identityDatabaseUtil.when(() -> IdentityDatabaseUtil.getUserDBConnection(anyBoolean()))
+                .thenAnswer(invocation -> getConnection());
+        identityDatabaseUtil.when(() -> IdentityDatabaseUtil.getDBConnection(anyBoolean()))
+                .thenAnswer(invocation -> getConnection());
+        identityUtil.when(IdentityUtil::getPrimaryDomainName).thenReturn(USER_DOMAIN_PRIMARY);
+        identityUtil.when(() -> IdentityUtil.extractDomainFromName(anyString())).thenCallRealMethod();
+        identityTenantUtil.when(() -> IdentityTenantUtil.getTenantId(anyString())).thenReturn(SAMPLE_TENANT_ID);
+        userCoreUtil.when(() -> UserCoreUtil.addDomainToName(anyString(), anyString())).thenCallRealMethod();
+        userCoreUtil.when(() -> UserCoreUtil.extractDomainFromName(anyString())).thenCallRealMethod();
+        userCoreUtil.when(() -> UserCoreUtil.removeDomainFromName(anyString())).thenCallRealMethod();
+
+        // Both roles have the same users, so each user must be counted only once.
+        addRole(roleNamesList.get(0), APPLICATION_AUD, SAMPLE_APP_ID, roleDAO);
+        addRole(roleNamesList.get(1), APPLICATION_AUD, SAMPLE_APP_ID, roleDAO);
+
+        mockRealmConfiguration();
+
+        assertEquals(roleDAO.getUserCountOfRoles(getExpressionNodes("name eq " + roleNamesList.get(0)),
+                SAMPLE_TENANT_DOMAIN, USER_DOMAIN_PRIMARY), userNamesList.size());
+        assertEquals(roleDAO.getUserCountOfRoles(getExpressionNodes("audienceId eq " + SAMPLE_APP_ID),
+                SAMPLE_TENANT_DOMAIN, null), userNamesList.size());
+        assertEquals(roleDAO.getUserCountOfRoles(getExpressionNodes("name eq nonExistingRole"),
+                SAMPLE_TENANT_DOMAIN, USER_DOMAIN_PRIMARY), 0);
+    }
+
+    @DataProvider(name = "databaseProductNames")
+    public Object[][] databaseProductNames() {
+
+        return new Object[][]{
+                {RoleConstants.H2}, {RoleConstants.MY_SQL}, {RoleConstants.MARIADB}, {RoleConstants.ORACLE},
+                {RoleConstants.MICROSOFT}, {RoleConstants.POSTGRE_SQL}, {"DB2/LINUXX8664"}, {RoleConstants.INFORMIX}
+        };
+    }
+
+    @Test(dataProvider = "databaseProductNames")
+    public void testRoleUserRetrievalQueryIsWellFormed(String databaseProductName) throws Exception {
+
+        Method method = RoleDAOImpl.class.getDeclaredMethod("getDBTypeSpecificRoleUserRetrievalQueryByFilter",
+                String.class, String.class, String.class);
+        method.setAccessible(true);
+        String filter = "UM_ROLE_NAME =:UM_ROLE_NAME; AND ";
+        for (String userStoreDomain : new String[]{null, USER_DOMAIN_PRIMARY}) {
+            String query = (String) method.invoke(new RoleDAOImpl(), databaseProductName, filter, userStoreDomain);
+            int depth = 0;
+            for (char c : query.toCharArray()) {
+                depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+                assertTrue(depth >= 0, "Unbalanced parentheses in " + databaseProductName + " query: " + query);
+            }
+            assertEquals(depth, 0, "Unbalanced parentheses in " + databaseProductName + " query: " + query);
+            assertTrue(query.contains(filter), "Filter is missing in " + databaseProductName + " query: " + query);
+        }
+    }
+
+    @Test
+    public void testUserListAndCountOfRolesExcludeDisabledUserStores() throws Exception {
+
+        RoleDAOImpl roleDAO = spy(new RoleDAOImpl());
+        mockCacheClearing(roleDAO);
+        identityDatabaseUtil.when(() -> IdentityDatabaseUtil.getUserDBConnection(anyBoolean()))
+                .thenAnswer(invocation -> getConnection());
+        identityDatabaseUtil.when(() -> IdentityDatabaseUtil.getDBConnection(anyBoolean()))
+                .thenAnswer(invocation -> getConnection());
+        identityUtil.when(IdentityUtil::getPrimaryDomainName).thenReturn(USER_DOMAIN_PRIMARY);
+        identityUtil.when(() -> IdentityUtil.extractDomainFromName(anyString())).thenCallRealMethod();
+        identityUtil.when(IdentityUtil::getDefaultItemsPerPage)
+                .thenReturn(IdentityCoreConstants.DEFAULT_ITEMS_PRE_PAGE);
+        identityUtil.when(IdentityUtil::getMaximumItemPerPage)
+                .thenReturn(IdentityCoreConstants.DEFAULT_MAXIMUM_ITEMS_PRE_PAGE);
+        identityTenantUtil.when(() -> IdentityTenantUtil.getTenantId(anyString())).thenReturn(SAMPLE_TENANT_ID);
+        userCoreUtil.when(() -> UserCoreUtil.addDomainToName(anyString(), anyString())).thenCallRealMethod();
+        userCoreUtil.when(() -> UserCoreUtil.extractDomainFromName(anyString())).thenCallRealMethod();
+        userCoreUtil.when(() -> UserCoreUtil.removeDomainFromName(anyString())).thenCallRealMethod();
+
+        RoleBasicInfo role = addRole(roleNamesList.get(0), APPLICATION_AUD, SAMPLE_APP_ID, roleDAO);
+        // Assign the role to a user of a secondary user store that will be disabled. The user name sorts before
+        // the enabled users, so it lands on the first page if it is not excluded in SQL.
+        try (Connection connection = getConnection()) {
+            connection.createStatement().executeUpdate("INSERT INTO UM_DOMAIN (UM_DOMAIN_ID, UM_DOMAIN_NAME, " +
+                    "UM_TENANT_ID) VALUES (11, 'DISABLEDSTORE', " + SAMPLE_TENANT_ID + ")");
+            connection.createStatement().executeUpdate("INSERT INTO UM_HYBRID_USER_ROLE (UM_USER_NAME, " +
+                    "UM_ROLE_ID, UM_TENANT_ID, UM_DOMAIN_ID) SELECT 'aDisabledUser', UM_ID, UM_TENANT_ID, 11 FROM " +
+                    "UM_HYBRID_ROLE WHERE UM_UUID = '" + role.getId() + "'");
+        }
+
+        mockRealmConfiguration();
+        RealmConfiguration secondaryRealmConfiguration = mock(RealmConfiguration.class);
+        when(secondaryRealmConfiguration.getUserStoreProperty(RoleConstants.DISABLED)).thenReturn("true");
+        when(secondaryRealmConfiguration.getUserStoreProperty(UserStoreConfigConstants.DOMAIN_NAME))
+                .thenReturn("DisabledStore");
+        when(mockUserRealm.getRealmConfiguration().getSecondaryRealmConfig()).thenReturn(secondaryRealmConfiguration);
+
+        List<ExpressionNode> expressionNodes = getExpressionNodes("name eq " + roleNamesList.get(0));
+        assertEquals(roleDAO.getUserCountOfRoles(expressionNodes, SAMPLE_TENANT_DOMAIN, null),
+                userNamesList.size());
+        List<UserBasicInfo> allUsers = roleDAO.getUserListOfRoles(expressionNodes, 10, 0, null, null,
+                SAMPLE_TENANT_DOMAIN, null);
+        assertEquals(allUsers.size(), userNamesList.size());
+        // The first page of size one must hold an enabled user, not be emptied by the disabled user.
+        List<UserBasicInfo> firstPage = roleDAO.getUserListOfRoles(expressionNodes, 1, 0, null, null,
+                SAMPLE_TENANT_DOMAIN, null);
+        assertEquals(firstPage.size(), 1);
+        assertEquals(firstPage.get(0).getName(), userNamesList.get(0));
     }
 
     @Test

@@ -248,8 +248,7 @@ public class IdentityKeyStoreGeneratorImpl implements IdentityKeyStoreGenerator 
             KeyPair keyPair = keyPairGenerator.generateKeyPair();
 
             // Common Name and alias for the generated certificate
-            String commonName = "CN=" + buildDomainWithContext(tenantDomain, context)
-                    + ", OU=None, O=None, L=None";
+            String commonName = "CN=" + buildDomainWithContext(tenantDomain, context);
 
             // Generate certificates
             X500Name distinguishedName = new X500Name(commonName);

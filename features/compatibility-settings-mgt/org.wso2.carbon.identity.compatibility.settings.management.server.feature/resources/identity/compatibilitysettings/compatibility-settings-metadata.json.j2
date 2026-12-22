@@ -87,6 +87,24 @@
         "timestampReference" : "{{compatibility_setting.scim2.disable_password_update_in_me_endpoint.timestamp_reference | default('2026-04-23T00:00:00Z')}}",
         "targetValue" : {{compatibility_setting.scim2.disable_password_update_in_me_endpoint.target_value | default("false")}},
         "defaultValue" : {{compatibility_setting.scim2.disable_password_update_in_me_endpoint.default_value | default("true")}}
+    },
+    "enforceReadOnlyAttributes" : {
+        "timestampReference" : "{{compatibility_setting.scim2.enforce_read_only_attributes.timestamp_reference | default('2027-01-20T00:00:00Z')}}",
+        "targetValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.target_value | default("false")}},
+        "defaultValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.default_value | default("true")}},
+        "unknownCreationTimeValue" : {{compatibility_setting.scim2.enforce_read_only_attributes.unknown_creation_time_value | default("false")}}
+    }
+  },
+  "basicAuth": {
+    "disableBasicAuth" : {
+        "timestampReference" : "{{compatibility_setting.basic_auth.disable_basic_auth.timestamp_reference | default('2026-08-13T00:00:00Z')}}",
+        "targetValue" : {{compatibility_setting.basic_auth.disable_basic_auth.target_value | default("false")}},
+        "defaultValue" : {{compatibility_setting.basic_auth.disable_basic_auth.default_value | default("true")}}
+    },
+    "allowedEndpoints" : {
+        "timestampReference" : "{{compatibility_setting.basic_auth.allowed_endpoints.timestamp_reference | default('2026-08-13T00:00:00Z')}}",
+        "targetValue" : "{{compatibility_setting.basic_auth.allowed_endpoints.target_value | default('')}}",
+        "defaultValue" : "{{compatibility_setting.basic_auth.allowed_endpoints.default_value | default('')}}"
     }
   },
   "webhook": {
@@ -121,6 +139,14 @@
         "targetValue" : {{compatibility_setting.pre_issue_access_token_action.enable_for_token_exchange_grant.target_value | default("false")}},
         "defaultValue" : {{compatibility_setting.pre_issue_access_token_action.enable_for_token_exchange_grant.default_value | default("true")}},
         "unknownCreationTimeValue" : {{compatibility_setting.pre_issue_access_token_action.enable_for_token_exchange_grant.unknown_creation_time_value | default("false")}}
+    }
+  },
+  "authenticationPortal": {
+    "enableLegacyIdentifierFirstInputLabel" : {
+        "timestampReference" : "{{compatibility_setting.authentication_portal.enable_legacy_identifier_first_input_label.timestamp_reference | default('2026-12-17T00:00:00Z')}}",
+        "targetValue" : {{compatibility_setting.authentication_portal.enable_legacy_identifier_first_input_label.target_value | default("true")}},
+        "defaultValue" : {{compatibility_setting.authentication_portal.enable_legacy_identifier_first_input_label.default_value | default("false")}},
+        "unknownCreationTimeValue" : {{compatibility_setting.authentication_portal.enable_legacy_identifier_first_input_label.unknown_creation_time_value | default("true")}}
     }
   }
 }

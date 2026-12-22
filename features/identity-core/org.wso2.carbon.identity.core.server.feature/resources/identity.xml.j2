@@ -226,8 +226,27 @@
             <Enable>{{ customer_data_service.enable | default("false") }}</Enable>
             <TenantConfigEnable>{{ customer_data_service.tenant_config_enable | default("false") }}</TenantConfigEnable>
             <ServerURL>{{ customer_data_service.server_url | default("") }}</ServerURL>
+            {% if customer_data_service.sync_url is defined %}
+            <SyncURL>{{ customer_data_service.sync_url }}</SyncURL>
+            {% endif %}
             <AdminUsername>{{ customer_data_service.admin_username | default("") }}</AdminUsername>
             <AdminPassword>{{ customer_data_service.admin_password | default("") }}</AdminPassword>
+            <HTTPClient>
+                <ConnectionTimeout>{{ customer_data_service.http_client.connection_timeout }}</ConnectionTimeout>
+                <ReadTimeout>{{ customer_data_service.http_client.read_timeout }}</ReadTimeout>
+                <AdminReadTimeout>{{ customer_data_service.http_client.admin_read_timeout }}</AdminReadTimeout>
+                <ConnectionRequestTimeout>{{ customer_data_service.http_client.connection_request_timeout }}</ConnectionRequestTimeout>
+                <ConnectionPoolSize>{{ customer_data_service.http_client.connection_pool_size }}</ConnectionPoolSize>
+            </HTTPClient>
+            {% if customer_data_service.client_certificate is defined %}
+            <ClientCertificate>
+                <Location>${carbon.home}/repository/resources/security/{{ customer_data_service.client_certificate.file_name }}</Location>
+                <Type>{{ customer_data_service.client_certificate.type | default("PKCS12") }}</Type>
+                <Password>{{ customer_data_service.client_certificate.password }}</Password>
+                <KeyAlias>{{ customer_data_service.client_certificate.alias }}</KeyAlias>
+                <KeyPassword>{{ customer_data_service.client_certificate.key_password | default(customer_data_service.client_certificate.password) }}</KeyPassword>
+            </ClientCertificate>
+            {% endif %}
         </CustomerDataService>
     {% endif %}
 
@@ -514,6 +533,8 @@
         <RenewRefreshTokenForRefreshGrant>{{oauth.token_renewal.renew_refresh_token}}</RenewRefreshTokenForRefreshGrant>
         <!-- Enable the authenticated user validation config for refresh grant -->
         <ValidateAuthenticatedUserForRefreshGrant>{{oauth.token_renewal.validate_authenticated_user_for_refresh_grant}}</ValidateAuthenticatedUserForRefreshGrant>
+        <!-- Execute application level scope validators for refresh grant requests -->
+        <ExecuteAppScopeValidatorsForRefreshGrant>{{oauth.token_renewal.execute_app_scope_validators_for_refresh_grant}}</ExecuteAppScopeValidatorsForRefreshGrant>
         <!-- Enable password grant to go through the framework -->
         <EnablePasswordFlowEnhancements>{{oauth.enable_password_grant_enhancements}}</EnablePasswordFlowEnhancements>
         <!-- Enable Extend renews refresh token expiry time -->
@@ -1407,6 +1428,14 @@
         -->
         <RemoveUsernameFromIntrospectionResponseForAppTokens>{{oauth.remove_username_from_introspection_response_for_app_tokens}}</RemoveUsernameFromIntrospectionResponseForAppTokens>
 
+        <!--
+        By enabling this property, the RemoveUsernameFromIntrospectionResponseForAppTokens configuration above
+        takes effect for application tokens regardless of the application's version.
+
+        Default value : false
+        -->
+        <RemoveUsernameFromIntrospectionResponseForAppTokensOverrideAppVersion>{{oauth.remove_username_from_introspection_response_for_app_tokens_override_app_version}}</RemoveUsernameFromIntrospectionResponseForAppTokensOverrideAppVersion>
+
         {% if oauth.enable_system_level_internal_scope_management is defined %}
         <!--
         Configuration to maintain backward compatibility to manage the internal scope - permission  binding per tenant.
@@ -1456,6 +1485,12 @@
 
         {% if oauth.drop_unrequested_oidc_scopes is defined %}
         <DropUnrequestedOIDCScopes>{{oauth.drop_unrequested_oidc_scopes}}</DropUnrequestedOIDCScopes>
+        {% endif %}
+
+        <!-- URL decode (application/x-www-form-urlencoded) the client id and client secret received in the HTTP Basic
+             authorization header after Base64 decoding, as described in RFC 6749 section 2.3.1. Default: false. -->
+        {% if oauth.url_decode_basic_auth_client_credentials is defined %}
+        <URLDecodeBasicAuthClientCredentials>{{oauth.url_decode_basic_auth_client_credentials}}</URLDecodeBasicAuthClientCredentials>
         {% endif %}
 
         {% if oauth.client_id_validation_regex is defined %}
@@ -1671,6 +1706,7 @@
         <SAML2AuthnRequestsSigningEnabled>{{saml.metadata.enable_authentication_requests_signing}}</SAML2AuthnRequestsSigningEnabled>
         <SAMLAssertionEncyptWithAppCert>{{saml.metadata.assertion_encrypt_with_app_cert}}</SAMLAssertionEncyptWithAppCert>
         <SendSAMLAuthFailureResponseToSP>{{saml.send_saml_auth_failure_response_to_sp}}</SendSAMLAuthFailureResponseToSP>
+        <EnableSAMLErrorResponseSigning>{{saml.enable_saml_error_response_signing}}</EnableSAMLErrorResponseSigning>
         {% if saml.metadata.define_name_id_policy_if_unspecified is defined %}
             <SAML2AuthnRequestNameIdPolicyDefinedIfUnspecified>{{saml.metadata.define_name_id_policy_if_unspecified}}</SAML2AuthnRequestNameIdPolicyDefinedIfUnspecified>
         {% endif %}
@@ -2329,6 +2365,17 @@
 
      <OrgWiseMultiAttributeSeparator>{{org_wise_multi_attribute_separator.enabled}}</OrgWiseMultiAttributeSeparator>
 
+     {% if multi_attribute_login.excluded_userstores is defined %}
+     <!--Users of these user stores are not resolved by multi attribute login.-->
+     <MultiAttributeLogin>
+        <ExcludedUserstores>
+            {% for userstore in multi_attribute_login.excluded_userstores %}
+            <Userstore>{{userstore}}</Userstore>
+            {% endfor %}
+        </ExcludedUserstores>
+     </MultiAttributeLogin>
+     {% endif %}
+
      <!--This configuration is for enable/disable reCaptcha feature by default.
      The default configuration is to disable the reCaptcha by default. These configuration can be overrided
      tenant wise.-->
@@ -2416,6 +2463,18 @@
             2. Initiator of the audit logs will be a masked username in the scenarios where userId is not resolvable.
             3. PII, user claims and other sensitive information will be masked from logs.
      -->
+    <!-- Types of tenant connections whose failures are not logged in server logs, still reported through diagnostic logs:
+         action, webhook, email, sms. -->
+    {% if server_log.skip_tenant_connection_failures is defined %}
+    <ServerLog>
+        <SkipTenantConnectionFailures>
+            {% for connection in server_log.skip_tenant_connection_failures %}
+            <Connection>{{connection}}</Connection>
+            {% endfor %}
+        </SkipTenantConnectionFailures>
+    </ServerLog>
+    {% endif %}
+
     <MaskingLogs>
     	    {% if masking_logs.enabled is defined %}
             <Enabled>{{masking_logs.enabled}}</Enabled>
@@ -2522,6 +2581,15 @@
         {% endif %}
         {% if outbound_provisioning_management.enable_scim_compliant_email_attribute is defined %}
             <EnableSCIMCompliantEmailAttribute>{{outbound_provisioning_management.enable_scim_compliant_email_attribute}}</EnableSCIMCompliantEmailAttribute>
+        {% endif %}
+        {% if outbound_provisioning_management.skip_full_member_list_on_group_update is defined %}
+            <!--
+                Enabling this configuration will skip loading all members of a group from the user store on a group
+                membership update. Only the newly added users will be passed to the outbound provisioning connectors
+                as the user list of the group. Disable it to pass all members of the group.
+                The default value of the configuration is true.
+            -->
+            <SkipFullMemberListOnGroupUpdate>{{outbound_provisioning_management.skip_full_member_list_on_group_update}}</SkipFullMemberListOnGroupUpdate>
         {% endif %}
         <SCIM2Client>
             <!--
@@ -4843,6 +4911,19 @@
         {% if x509.request_header_encoded is defined %}
         <X509RequestHeaderEncoded>{{x509.request_header_encoded}}</X509RequestHeaderEncoded>
         {% endif %}
+        {% if x509.trusted_certificate_validation_enabled is defined %}
+        <TrustedCertificateValidationEnabled>{{x509.trusted_certificate_validation_enabled}}</TrustedCertificateValidationEnabled>
+        {% endif %}
+        {% if x509.trusted_certificate is defined %}
+        <TrustedCertificates>
+            {% for trusted_certificate in x509.trusted_certificate %}
+            <TrustedCertificate>
+                <IssuerDN>{{ trusted_certificate.issuer_dn }}</IssuerDN>
+                <SHA256Thumbprint>{{ trusted_certificate.thumbprint }}</SHA256Thumbprint>
+            </TrustedCertificate>
+            {% endfor %}
+        </TrustedCertificates>
+        {% endif %}
     </X509>
 
     <!-- Configuration to use internal hostname for X509 certificate authenticator redirects. -->
@@ -5232,6 +5313,21 @@
     </UserProfileExport>
 
     <EnableBasicAuthHandler>{{authentication.enable_basic_auth_handler}}</EnableBasicAuthHandler>
+
+    {% if authentication.enable_context_rewrite_dispatch_validation is defined %}
+        <!-- Binds the context-rewrite valve dispatch to the authorization decided on the inbound URI.
+             Enabled by default; set to false only to revert to the legacy dispatch behaviour. -->
+        <EnableContextRewriteDispatchValidation>{{authentication.enable_context_rewrite_dispatch_validation}}</EnableContextRewriteDispatchValidation>
+    {% endif %}
+
+    <!-- When set to true and tenant qualified URLs are enabled, a Basic Authentication username whose part after the
+     last '@' is not the tenant of the request (e.g. an email username when email as username is disabled) is resolved
+     in the tenant of the request. Enabled by default. -->
+    <BasicAuth>
+        <FallbackToRequestTenant>
+            <Enabled>{{authentication.basic_auth.fallback_to_request_tenant}}</Enabled>
+        </FallbackToRequestTenant>
+    </BasicAuth>
     {% if input_validation.username is defined %}
     <InputValidation>
         <Username>

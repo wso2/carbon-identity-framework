@@ -71,6 +71,7 @@ public class FlowUser implements Serializable {
 
     private static final String MANAGED_ORG_CLAIM_URI = "http://wso2.org/claims/identity/managedOrg";
     private static final String LOCAL_CREDENTIAL_EXISTS_CLAIM_URI = "http://wso2.org/claims/identity/localCredentialExists";
+    private static final String MAX_ATTEMPTS_EXCEEDED_LOCKED_REASON = "MAX_ATTEMPTS_EXCEEDED";
 
     private final Map<String, String> claims = new HashMap<>();
     private final Set<String> updatedClaimUris = new HashSet<>();
@@ -233,7 +234,33 @@ public class FlowUser implements Serializable {
     public boolean isAccountLocked() {
 
         String accountLocked = claims.get(FrameworkConstants.ACCOUNT_LOCKED_CLAIM_URI);
-        return Boolean.parseBoolean(accountLocked);
+        return Boolean.parseBoolean(accountLocked) && !isMaxAttemptsLockExpired(claims);
+    }
+
+    /**
+     * Checks whether the account is locked due to maximum failed login attempts and the unlock time of that lock
+     * has already passed.
+     *
+     * @param claims Claims of the user.
+     * @return True if the account is locked due to maximum failed login attempts and the unlock time has passed.
+     */
+    private static boolean isMaxAttemptsLockExpired(Map<String, String> claims) {
+
+        String lockedReason = claims.get(FrameworkConstants.ACCOUNT_LOCKED_REASON_CLAIM_URI);
+        if (!MAX_ATTEMPTS_EXCEEDED_LOCKED_REASON.equals(lockedReason)) {
+            return false;
+        }
+        String unlockTimeClaimValue = claims.get(FrameworkConstants.ACCOUNT_UNLOCK_TIME_CLAIM);
+        if (StringUtils.isBlank(unlockTimeClaimValue)) {
+            return false;
+        }
+        long unlockTime;
+        try {
+            unlockTime = Long.parseLong(unlockTimeClaimValue);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        return unlockTime > 0 && System.currentTimeMillis() >= unlockTime;
     }
 
     @JsonIgnore

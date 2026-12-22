@@ -35,6 +35,10 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import org.wso2.carbon.base.CarbonBaseConstants;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
+import org.wso2.carbon.user.api.RealmConfiguration;
+import org.wso2.carbon.user.core.UserCoreConstants;
+import org.wso2.carbon.user.core.common.AbstractUserStoreManager;
+import org.wso2.carbon.user.core.common.LoginIdentifier;
 import org.wso2.carbon.user.core.constants.UserCoreErrorConstants;
 import org.wso2.carbon.user.mgt.listeners.utils.ListenerUtils;
 
@@ -45,9 +49,16 @@ import java.io.UnsupportedEncodingException;
 import java.io.Writer;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -419,6 +430,207 @@ public class UserMgtFailureAuditLoggerTest {
         } finally {
             LoggerUtils.isLogMaskingEnable = originalMasking;
         }
+    }
+
+    @Test(description = "This method tests whether relevant audit message is getting printed correctly when there is "
+            + "an authentication failure with the user ID")
+    public void testOnAuthenticateFailureWithUserID() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try {
+            LoggerUtils.isLogMaskingEnable = false;
+            AbstractUserStoreManager userStoreManager = getUserStoreManager();
+
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    "user-id", null, userStoreManager));
+            assertAuthenticationFailureLogged("user-id");
+            verify(userStoreManager, never()).getUserNameFromUserID(anyString());
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether the user ID is used as the target when log masking is enabled and "
+            + "there is an authentication failure with the user ID")
+    public void testOnAuthenticateFailureWithUserIDWhenMaskingEnabled() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try (MockedStatic<ListenerUtils> listenerUtils = mockInitiator()) {
+            LoggerUtils.isLogMaskingEnable = true;
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    "user-id", null, getUserStoreManager()));
+            assertAuthenticationFailureLogged("user-id");
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether relevant audit message is getting printed correctly when there is "
+            + "an authentication failure with the preferred username")
+    public void testOnAuthenticateFailureWithPreferredUserName() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try {
+            LoggerUtils.isLogMaskingEnable = false;
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    "http://wso2.org/claims/username", "alice", null, getUserStoreManager()));
+            assertAuthenticationFailureLogged("SECONDARY/alice");
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether the masked username is used as the target when log masking is "
+            + "enabled and there is an authentication failure with the preferred username")
+    public void testOnAuthenticateFailureWithPreferredUserNameWhenMaskingEnabled() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try (MockedStatic<ListenerUtils> listenerUtils = mockInitiator()) {
+            LoggerUtils.isLogMaskingEnable = true;
+            AbstractUserStoreManager userStoreManager = getUserStoreManager();
+
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    "http://wso2.org/claims/username", "alice", null, userStoreManager));
+            assertAuthenticationFailureLogged(ListenerUtils.getTargetForAuditLog(
+                    LoggerUtils.getMaskedContent("alice"), userStoreManager));
+            Assert.assertFalse(out.toString(StandardCharsets.UTF_8.name()).contains("alice"),
+                    "Username was written to the audit log when log masking is enabled.");
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether relevant audit message is getting printed correctly when there is "
+            + "an authentication failure with the login identifiers")
+    public void testOnAuthenticateFailureWithLoginIdentifiers() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try {
+            LoggerUtils.isLogMaskingEnable = false;
+            List<LoginIdentifier> loginIdentifiers = getLoginIdentifiers();
+            AbstractUserStoreManager userStoreManager = getUserStoreManager();
+
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    loginIdentifiers, null, userStoreManager));
+            assertAuthenticationFailureLogged("SECONDARY/alice@example.com,0771234567");
+            verify(userStoreManager, never()).getUsernameByClaims(loginIdentifiers);
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether the login values are masked in the target and in the error message "
+            + "when log masking is enabled and there is an authentication failure with the login identifiers")
+    public void testOnAuthenticateFailureWithLoginIdentifiersWhenMaskingEnabled() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try (MockedStatic<ListenerUtils> listenerUtils = mockInitiator()) {
+            LoggerUtils.isLogMaskingEnable = true;
+            AbstractUserStoreManager userStoreManager = getUserStoreManager();
+
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    "Authentication failed for 0771234567", getLoginIdentifiers(), null, userStoreManager));
+            assertAuthenticationFailureLogged(ListenerUtils.getTargetForAuditLog(
+                    LoggerUtils.getMaskedContent("alice@example.com,0771234567"), userStoreManager));
+            String logMsg = out.toString(StandardCharsets.UTF_8.name());
+            Assert.assertTrue(logMsg.contains("Authentication failed for "
+                            + LoggerUtils.getMaskedContent("0771234567")),
+                    "Login value in the error message was not masked. Actual log message received " + logMsg);
+            Assert.assertFalse(logMsg.contains("alice@example.com") || logMsg.contains("0771234567"),
+                    "Login values were written to the audit log when log masking is enabled. Actual log message "
+                            + "received " + logMsg);
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether relevant audit message is getting printed correctly when there is "
+            + "an authentication failure without login identifiers")
+    public void testOnAuthenticateFailureWithNullLoginIdentifiers() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try {
+            LoggerUtils.isLogMaskingEnable = false;
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    (List<LoginIdentifier>) null, null, getUserStoreManager()));
+            assertAuthenticationFailureLogged("null");
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    @Test(description = "This method tests whether line breaks in the username are not written to the audit log "
+            + "when there is an authentication failure")
+    public void testOnAuthenticateFailureWithLineBreaksInUserName() throws Exception {
+
+        boolean originalMasking = LoggerUtils.isLogMaskingEnable;
+        try {
+            LoggerUtils.isLogMaskingEnable = false;
+            Assert.assertTrue(userMgtFailureAuditLogger.onAuthenticateFailureWithID(
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode(),
+                    UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getMessage(),
+                    "http://wso2.org/claims/username", "alice\r\nAction=Authentication Outcome=Success", null,
+                    getUserStoreManager()));
+            assertAuthenticationFailureLogged("SECONDARY/alice__Action=Authentication");
+            String logMsg = out.toString(StandardCharsets.UTF_8.name());
+            Assert.assertFalse(logMsg.contains("\r") || logMsg.contains("\nAction=Authentication"),
+                    "Line breaks in the username were written to the audit log. Actual log message received "
+                            + logMsg);
+        } finally {
+            LoggerUtils.isLogMaskingEnable = originalMasking;
+        }
+    }
+
+    private MockedStatic<ListenerUtils> mockInitiator() {
+
+        MockedStatic<ListenerUtils> listenerUtils = mockStatic(ListenerUtils.class, CALLS_REAL_METHODS);
+        listenerUtils.when(ListenerUtils::getInitiator).thenReturn("initiator");
+        return listenerUtils;
+    }
+
+    private List<LoginIdentifier> getLoginIdentifiers() {
+
+        return Arrays.asList(
+                new LoginIdentifier("http://wso2.org/claims/emailaddress", "alice@example.com", "default",
+                        LoginIdentifier.LoginIdentifierType.CLAIM_URI),
+                new LoginIdentifier("http://wso2.org/claims/mobile", "0771234567", "default",
+                        LoginIdentifier.LoginIdentifierType.CLAIM_URI));
+    }
+
+    private AbstractUserStoreManager getUserStoreManager() {
+
+        RealmConfiguration realmConfiguration = mock(RealmConfiguration.class);
+        when(realmConfiguration.getUserStoreProperty(UserCoreConstants.RealmConfig.PROPERTY_DOMAIN_NAME))
+                .thenReturn("SECONDARY");
+        AbstractUserStoreManager userStoreManager = mock(AbstractUserStoreManager.class);
+        when(userStoreManager.getRealmConfiguration()).thenReturn(realmConfiguration);
+        return userStoreManager;
+    }
+
+    private void assertAuthenticationFailureLogged(String target) throws UnsupportedEncodingException {
+
+        String logMsg = out.toString(StandardCharsets.UTF_8.name());
+        Assert.assertTrue(logMsg.contains(ListenerUtils.ACTION + "=" + ListenerUtils.AUTHENTICATION_ACTION + " "
+                        + ListenerUtils.TARGET + "=" + target + " "),
+                "Target was missing in the relevant audit log of authentication failure. Actual log message "
+                        + "received " + logMsg);
+        Assert.assertTrue(logMsg.contains("\"Error Code\":\""
+                        + UserCoreErrorConstants.ErrorMessages.ERROR_CODE_ERROR_INCORRECT_CREDENTIAL.getCode()),
+                "Error code was missing in the relevant audit log of authentication failure. Actual log message "
+                        + "received " + logMsg);
     }
 
     @AfterMethod

@@ -53,6 +53,7 @@ import org.wso2.carbon.identity.application.authentication.framework.model.Authe
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedUser;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticationResult;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatorData;
+import org.wso2.carbon.identity.application.authentication.framework.model.CommonAuthRequestWrapper;
 import org.wso2.carbon.identity.application.authentication.framework.model.CommonAuthResponseWrapper;
 import org.wso2.carbon.identity.application.authentication.framework.store.UserSessionStore;
 import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkConstants;
@@ -163,6 +164,8 @@ public class DefaultStepHandler implements StepHandler {
 
         String authenticatorNames = FrameworkUtils.getAuthenticatorIdPMappingString(authConfigList);
 
+        request = hideMultiOptionURIOfPendingEnrollment(request, context);
+
         String loginPage = ConfigurationFacade.getInstance().getAuthenticationEndpointURL();
 
         String fidp = request.getParameter(FrameworkConstants.RequestParams.FEDERATED_IDP);
@@ -253,6 +256,8 @@ public class DefaultStepHandler implements StepHandler {
             request.setAttribute(FrameworkConstants.RequestParams.FLOW_STATUS, AuthenticatorFlowStatus
                     .USER_ABORT);
             stepConfig.setCompleted(true);
+            // The step is completed without the authenticator succeeding, hence the request is not authenticated.
+            context.setRequestAuthenticated(false);
             return;
         }
 
@@ -1085,19 +1090,21 @@ public class DefaultStepHandler implements StepHandler {
                         .logDetailLevel(DiagnosticLog.LogDetailLevel.APPLICATION);
                 LoggerUtils.triggerDiagnosticLogEvent(diagLogBuilder);
             }
-            String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
-                    authenticatorConfig.getName();
-            String initiator = null;
-            if (e.getUser() != null) {
-                initiator = e.getUser().toFullQualifiedUsername();
-            } else if (context.getSubject() != null) {
-                initiator = context.getSubject().toFullQualifiedUsername();
+            if (!LoggerUtils.isEnableV2AuditLogs()) {
+                String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
+                        authenticatorConfig.getName();
+                String initiator = null;
+                if (e.getUser() != null) {
+                    initiator = e.getUser().toFullQualifiedUsername();
+                } else if (context.getSubject() != null) {
+                    initiator = context.getSubject().toFullQualifiedUsername();
+                }
+                if (LoggerUtils.isLogMaskingEnable) {
+                    initiator = LoggerUtils.getMaskedContent(initiator);
+                }
+                audit.warn(String.format(AUDIT_MESSAGE, initiator, "Authenticate",
+                        "ApplicationAuthenticationFramework", data, FAILURE));
             }
-            if (LoggerUtils.isLogMaskingEnable) {
-                initiator = LoggerUtils.getMaskedContent(initiator);
-            }
-            audit.warn(String.format(AUDIT_MESSAGE, initiator, "Authenticate", "ApplicationAuthenticationFramework",
-                    data, FAILURE));
 
             // Populate auth initiation data for the API-based flow on retry, so the client receives
             // a consistent response with available authenticator options after a credential failure.
@@ -1133,19 +1140,21 @@ public class DefaultStepHandler implements StepHandler {
                     LOG.debug("Authentication failed exception!", e);
                 }
             }
-            String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
-                    authenticatorConfig.getName();
-            String initiator = null;
-            if (e.getUser() != null) {
-                initiator = e.getUser().toFullQualifiedUsername();
-            } else if (context.getSubject() != null) {
-                initiator = context.getSubject().toFullQualifiedUsername();
+            if (!LoggerUtils.isEnableV2AuditLogs()) {
+                String data = "Step: " + stepConfig.getOrder() + ", IDP: " + idpName + ", Authenticator:" +
+                        authenticatorConfig.getName();
+                String initiator = null;
+                if (e.getUser() != null) {
+                    initiator = e.getUser().toFullQualifiedUsername();
+                } else if (context.getSubject() != null) {
+                    initiator = context.getSubject().toFullQualifiedUsername();
+                }
+                if (LoggerUtils.isLogMaskingEnable) {
+                    initiator = LoggerUtils.getMaskedContent(initiator);
+                }
+                audit.warn(String.format(AUDIT_MESSAGE, initiator,
+                        "Authenticate", "ApplicationAuthenticationFramework", data, FAILURE));
             }
-            if (LoggerUtils.isLogMaskingEnable) {
-                initiator = LoggerUtils.getMaskedContent(initiator);
-            }
-            audit.warn(String.format(AUDIT_MESSAGE, initiator,
-                    "Authenticate", "ApplicationAuthenticationFramework", data, FAILURE));
 
             if (LoggerUtils.isDiagnosticLogsEnabled()) {
                 DiagnosticLog.DiagnosticLogBuilder diagLogBuilder = new DiagnosticLog.DiagnosticLogBuilder(
@@ -1989,5 +1998,28 @@ public class DefaultStepHandler implements StepHandler {
             }
         }
         return retryParam;
+    }
+
+    /**
+     * Hide the multi option URI of the request while an enrollment is pending.
+     *
+     * @param request Request of the step being executed.
+     * @param context Authentication context.
+     * @return The request as it was, or one that hides the multi option URI while an enrollment is pending.
+     */
+    protected HttpServletRequest hideMultiOptionURIOfPendingEnrollment(HttpServletRequest request,
+                                                                       AuthenticationContext context) {
+
+        if (!context.getEndpointParams().containsKey(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR)
+                || StringUtils.isBlank(request.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI))) {
+            return request;
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(String.format("Hiding the multi option URI of the request, since enrollment with %s is " +
+                    "pending.", context.getEndpointParams().get(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR)));
+        }
+        CommonAuthRequestWrapper requestWithoutMultiOptionURI = new CommonAuthRequestWrapper(request);
+        requestWithoutMultiOptionURI.setParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI, null);
+        return requestWithoutMultiOptionURI;
     }
 }

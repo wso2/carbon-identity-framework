@@ -34,6 +34,7 @@ import org.wso2.carbon.identity.configuration.mgt.core.dao.impl.CachedBackedConf
 import org.wso2.carbon.identity.configuration.mgt.core.dao.impl.ConfigurationDAOImpl;
 import org.wso2.carbon.identity.configuration.mgt.core.model.ConfigurationManagerConfigurationHolder;
 import org.wso2.carbon.identity.configuration.mgt.core.util.ConfigurationUtils;
+import org.wso2.carbon.identity.core.util.IdentityCoreInitializedEvent;
 import org.wso2.carbon.identity.organization.management.service.OrganizationManager;
 import org.wso2.carbon.identity.organization.resource.hierarchy.traverse.service.OrgResourceResolverService;
 import org.wso2.carbon.user.core.service.RealmService;
@@ -212,5 +213,23 @@ public class ConfigurationManagerComponent {
         if (log.isDebugEnabled()) {
             log.debug("DefaultConfigResolver unregistered: " + defaultConfigResolver.getClass().getName());
         }
+    }
+
+    @Reference(
+            name = "identityCoreInitializedEventService",
+            service = IdentityCoreInitializedEvent.class,
+            cardinality = ReferenceCardinality.MANDATORY,
+            policy = ReferencePolicy.DYNAMIC,
+            unbind = "unsetIdentityCoreInitializedEventService"
+    )
+    protected void setIdentityCoreInitializedEventService(IdentityCoreInitializedEvent identityCoreInitializedEvent) {
+        /* Reference IdentityCoreInitializedEvent service to guarantee that this component will wait until identity
+         core is started. The configuration resource caches read their identity.xml cache configuration when they are
+         created during activation, and that configuration is loaded by identity core. */
+    }
+
+    protected void unsetIdentityCoreInitializedEventService(IdentityCoreInitializedEvent identityCoreInitializedEvent) {
+        /* Reference IdentityCoreInitializedEvent service to guarantee that this component will wait until identity
+         core is started. */
     }
 }

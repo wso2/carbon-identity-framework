@@ -975,6 +975,37 @@ public class WebhookManagementServiceImplTest {
     }
 
     /**
+     * A structural organization has no tenant. It raises no events, so it is left out of the plan rather than
+     * failing the whole update with an unhandled server error.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testUpdateWebhookSkipsADescendantWithoutATenant() throws Exception {
+
+        OrganizationManager organizationManager = stubOwnedHierarchy(ORG_ID_1, ORG_ID_2);
+        when(organizationManager.resolveTenantDomain(ORG_ID_2)).thenReturn(null);
+        when(webhookManagementDAO.getWebhook(WEBHOOK_ID, TENANT_ID)).thenReturn(mock(Webhook.class));
+        Webhook inputWebhook = webhookSubscribing(OrganizationSubscription.builder()
+                .channelUri(CHANNEL_URI)
+                .policy(SubscriptionPolicy.ALL_EXISTING_AND_FUTURE_ORGS)
+                .build());
+        // The audit log names the webhook it updated.
+        when(inputWebhook.getId()).thenReturn(WEBHOOK_ID);
+
+        try (MockedStatic<IdentityUtil> identityUtil = mockChildOrganizationSubscriptionEnabled(true);
+             MockedStatic<ActiveWebhooksCache> cache = mockActiveWebhooksCache(mock(ActiveWebhooksCache.class))) {
+            webhookManagementService.updateWebhook(WEBHOOK_ID, inputWebhook, TENANT_DOMAIN);
+        }
+
+        ArgumentCaptor<List<PlannedOrganizationSubscription>> captor = ArgumentCaptor.forClass(List.class);
+        verify(webhookManagementDAO).updateWebhook(eq(WEBHOOK_ID), any(Webhook.class), eq(TENANT_ID),
+                captor.capture());
+        assertEquals(captor.getValue().size(), 1);
+        assertEquals(captor.getValue().get(0).getTenantIdsByOrgId().keySet(),
+                Collections.singleton(ORG_ID_1));
+    }
+
+    /**
      * NONE is planned with no organizations, which is how organization fanout is turned off.
      */
     @Test
@@ -1202,6 +1233,22 @@ public class WebhookManagementServiceImplTest {
         webhookManagementService.subscribeNewOrganization(ORG_ID_1);
 
         verify(organizationManager, never()).resolveTenantDomain(anyString());
+        verify(webhookManagementDAO, never()).addChannelOrgSubscriptions(any());
+    }
+
+    /**
+     * A structural organization created under a policy holder has no tenant, so nothing is written for it.
+     */
+    @Test
+    public void testSubscribeNewOrganizationWithoutATenantWritesNothing() throws Exception {
+
+        OrganizationManager organizationManager = stubNewOrganizationUnder(OWNER_ORG_ID);
+        when(organizationManager.resolveTenantDomain(ORG_ID_1)).thenReturn(null);
+        stubPoliciesHeldBy(OWNER_ORG_ID, CHANNEL_ID);
+        when(webhookManagementDAO.getChannelUri(CHANNEL_ID)).thenReturn(CHANNEL_URI);
+
+        webhookManagementService.subscribeNewOrganization(ORG_ID_1);
+
         verify(webhookManagementDAO, never()).addChannelOrgSubscriptions(any());
     }
 

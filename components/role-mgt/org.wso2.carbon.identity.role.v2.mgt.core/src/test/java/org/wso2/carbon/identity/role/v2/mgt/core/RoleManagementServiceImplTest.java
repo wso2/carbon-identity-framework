@@ -54,6 +54,7 @@ import java.util.Map;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.anyList;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.lenient;
@@ -265,6 +266,15 @@ public class RoleManagementServiceImplTest extends IdentityBaseTest {
         when(roleDAO.getUserListOfRoles(any(), anyInt(), anyInt(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(new ArrayList<>());
         Assert.assertNotNull(userBasicInfoList);
+    }
+
+    @Test
+    public void testGetUserCountOfRoles() throws IdentityRoleManagementException {
+
+        String filter = "audienceId eq a80b12a4-5168-481d-9b79-1f24bf9b883c";
+        when(roleDAO.getUserCountOfRoles(any(), anyString(), nullable(String.class))).thenReturn(150);
+
+        assertEquals(150, roleManagementService.getUserCountOfRoles(filter, "tenantDomain", null));
     }
 
     @Test

@@ -764,7 +764,10 @@ public class WebhookManagementServiceImpl implements WebhookManagementService {
         }
 
         // Every row is for the new organization, so its tenant is resolved once rather than once per channel.
-        int newOrgTenantId = resolveTenantIdsOf(Collections.singletonList(newOrgId)).get(newOrgId);
+        Integer newOrgTenantId = resolveTenantIdsOf(Collections.singletonList(newOrgId)).get(newOrgId);
+        if (newOrgTenantId == null) {
+            return;
+        }
         List<ChannelOrgSubscription> subscriptions = new ArrayList<>();
         for (String channelUuid : channelUuids) {
             subscriptions.add(ChannelOrgSubscription.builder()
@@ -1005,7 +1008,7 @@ public class WebhookManagementServiceImpl implements WebhookManagementService {
      * on and so what is stored. Input order is kept, so a failure names the organization that caused it.
      *
      * @param orgIds Organizations to resolve.
-     * @return Each organization against its tenant id.
+     * @return Each organization against its tenant id. An organization without a tenant is left out.
      * @throws WebhookMgtException If an organization's tenant cannot be resolved.
      */
     private Map<String, Integer> resolveTenantIdsOf(List<String> orgIds) throws WebhookMgtException {
@@ -1018,8 +1021,15 @@ public class WebhookManagementServiceImpl implements WebhookManagementService {
             try {
                 // resolveTenantId returns the tenant UUID, not the numeric id. The tenant domain is the
                 // unambiguous hop between an organization and its tenant id.
-                tenantIdsByOrgId.put(orgId, IdentityTenantUtil.getTenantId(
-                        getOrganizationManager().resolveTenantDomain(orgId)));
+                String orgTenantDomain = getOrganizationManager().resolveTenantDomain(orgId);
+                if (StringUtils.isBlank(orgTenantDomain)) {
+                    // A structural organization has no tenant, so it raises no events and has nothing to fan out.
+                    if (LOG.isDebugEnabled()) {
+                        LOG.debug("Organization: " + orgId + " has no tenant, so it is not subscribed.");
+                    }
+                    continue;
+                }
+                tenantIdsByOrgId.put(orgId, IdentityTenantUtil.getTenantId(orgTenantDomain));
             } catch (OrganizationManagementException e) {
                 throw WebhookManagementExceptionHandler.handleServerException(
                         ErrorMessage.ERROR_CODE_SUB_ORG_HIERARCHY_ERROR, e, orgId);

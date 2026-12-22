@@ -98,6 +98,7 @@
   "oauth.timestamp_skew": "0m",
   "oauth.token_renewal.renew_refresh_token": true,
   "oauth.token_renewal.validate_authenticated_user_for_refresh_grant": false,
+  "oauth.token_renewal.execute_app_scope_validators_for_refresh_grant": false,
   "oauth.enable_password_grant_enhancements": false,
   "oauth.token_renewal.extend_refresh_token_expiry_time_on_renewal": true,
   "oauth.token_renewal.renew_access_token_per_request": false,
@@ -254,6 +255,7 @@
   "oauth.resolve_signing_key_by_kid": true,
   "oauth.use_client_id_as_sub_claim_for_app_tokens": true,
   "oauth.remove_username_from_introspection_response_for_app_tokens": true,
+  "oauth.remove_username_from_introspection_response_for_app_tokens_override_app_version": false,
 
   "oauth.extensions.callback_handlers": [
       {
@@ -357,6 +359,7 @@
 
   "oauth.drop_unregistered_scopes": true,
   "oauth.drop_unrequested_oidc_scopes": false,
+  "oauth.url_decode_basic_auth_client_credentials": false,
   "oauth.allowed_scopes": ["^device_.*"],
   "oauth.restricted_query_parameters": ["username", "password", "client_secret"],
   "oauth.callback.enforce_literal_characters": true,
@@ -399,6 +402,7 @@
   "saml.enable_saml_idp_init_logout_response_signing": true,
   "saml.validate_assertion_consumer_url_for_signed_requests": true,
   "saml.send_saml_auth_failure_response_to_sp": false,
+  "saml.enable_saml_error_response_signing": false,
   "saml.return_valid_name_id_format": false,
   "saml.response.allow_nested_assertions": false,
 
@@ -652,6 +656,7 @@
   "outbound_provisioning_management.enable_scim_patch_for_updates": true,
   "outbound_provisioning_management.enable_scim_compliant_email_attribute": true,
   "outbound_provisioning_management.confidential_data_protection_enabled": true,
+  "outbound_provisioning_management.skip_full_member_list_on_group_update": true,
   "outbound_provisioning_management.scim2_client.http_retry_count": "1",
   "outbound_provisioning_management.scim2_client.http_read_timeout": "5000",
   "outbound_provisioning_management.scim2_client.http_connection_timeout": "5000",
@@ -2328,6 +2333,8 @@
   "x509.request_header_name": "X-SSL-CERT",
   "x509.crl_download_timeout": "60000",
   "x509.request_header_encoded": false,
+  "x509.trusted_certificate_validation_enabled": true,
+  "x509.trusted_certificate": [],
   "audit.log.contextual_param.params": [],
   "common_auth_caller_path.enable_common_auth_caller_path_validation": true,
   "common_auth_caller_path.enable_nested_redirect_params": false,
@@ -2374,6 +2381,7 @@
   "email_templates.branding.fallbacks.dark_border_color": "#333333",
   "email_templates.branding.fallbacks.support_mail": "",
   "authentication.enable_basic_auth_handler": true,
+  "authentication.basic_auth.fallback_to_request_tenant": true,
 
   "organization_management.self_service.system_user_name": "B2B-SS-System-User",
   "organization_management.self_service.default_system_app_name": "B2B-Self-Service-Mgt-Application",
@@ -2425,6 +2433,12 @@
   "external_api_client.http_client.max_connection_per_route": "3",
   "external_api_client.retry_count": "0",
   "external_api_client.response_limit": "1048576",
+
+  "customer_data_service.http_client.connection_timeout": "2000",
+  "customer_data_service.http_client.read_timeout": "3000",
+  "customer_data_service.http_client.admin_read_timeout": "10000",
+  "customer_data_service.http_client.connection_request_timeout": "1000",
+  "customer_data_service.http_client.connection_pool_size": "20",
 
   "outbound_adapters.httppublisher.enabled": true,
   "outbound_adapters.httppublisher.httpConnectionTimeout": "5000",

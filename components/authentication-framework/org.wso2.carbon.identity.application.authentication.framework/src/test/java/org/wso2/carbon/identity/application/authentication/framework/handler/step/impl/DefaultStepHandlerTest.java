@@ -561,6 +561,53 @@ public class DefaultStepHandlerTest {
         }
     }
 
+    /**
+     * Test that a step completed through the userAbort request parameter does not leave the request authenticated.
+     */
+    @Test
+    public void testUserAbortMarksRequestAsNotAuthenticated() throws Exception {
+
+        try (MockedStatic<LoggerUtils> loggerUtils = mockStatic(LoggerUtils.class);
+             MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class)) {
+
+            loggerUtils.when(LoggerUtils::isDiagnosticLogsEnabled).thenReturn(false);
+
+            AuthenticationContext context = new AuthenticationContext();
+            context.initializeAnalyticsData();
+            context.setTenantDomain("carbon.super");
+            context.setCurrentStep(2);
+
+            AuthenticatorConfig authConfig = new AuthenticatorConfig();
+            authConfig.setName("EmailOTP");
+            authConfig.setIdPNames(Collections.singletonList(FrameworkConstants.LOCAL_IDP_NAME));
+            LocalApplicationAuthenticator authenticator = mock(LocalApplicationAuthenticator.class);
+            when(authenticator.getName()).thenReturn("EmailOTP");
+            authConfig.setApplicationAuthenticator(authenticator);
+
+            StepConfig stepConfig = new StepConfig();
+            stepConfig.setOrder(2);
+            stepConfig.setAuthenticatorList(Collections.singletonList(authConfig));
+            SequenceConfig sequenceConfig = new SequenceConfig();
+            sequenceConfig.setStepMap(Collections.singletonMap(2, stepConfig));
+            context.setSequenceConfig(sequenceConfig);
+            context.setCurrentAuthenticatedIdPs(new HashMap<>());
+
+            frameworkUtils.when(() -> FrameworkUtils.getAuthenticatedStepIdPs(any(StepConfig.class), any(Map.class)))
+                    .thenReturn(Collections.emptyMap());
+            when(request.getParameter(FrameworkConstants.RequestParams.USER_ABORT)).thenReturn("true");
+
+            defaultStepHandler.handle(request, response, context);
+
+            Assert.assertTrue(stepConfig.isCompleted(), "Step should be marked as completed on user abort.");
+            Assert.assertFalse(context.isRequestAuthenticated(),
+                    "Request should not be authenticated when the step is completed through user abort.");
+            verify(request).setAttribute(FrameworkConstants.RequestParams.FLOW_STATUS,
+                    AuthenticatorFlowStatus.USER_ABORT);
+            verify(authenticator, never()).process(any(HttpServletRequest.class), any(HttpServletResponse.class),
+                    any(AuthenticationContext.class));
+        }
+    }
+
     @Test
     public void testAPIBasedFlowWithUnsupportedAuthenticatorSetsErrorProperties() throws Exception {
 
@@ -830,6 +877,48 @@ public class DefaultStepHandlerTest {
             // When the config is disabled the method must return before touching the context.
             verify(context, never()).isSendToMultiOptionPage();
             verify(context, never()).setRetrying(anyBoolean());
+        }
+    }
+
+    private static final String MULTI_OPTION_URI_VALUE =
+            "/authenticationendpoint/oauth2_login.do?authenticators=totp%3ALOCAL%3Bemail-otp-authenticator%3ALOCAL";
+
+    @DataProvider
+    public Object[][] multiOptionURIOfPendingEnrollmentData() {
+
+        return new Object[][] {
+                {"sms-otp-authenticator", MULTI_OPTION_URI_VALUE, true},
+                {null, MULTI_OPTION_URI_VALUE, false},
+                {"sms-otp-authenticator", null, false},
+                {"sms-otp-authenticator", "", false},
+        };
+    }
+
+    @Test(dataProvider = "multiOptionURIOfPendingEnrollmentData")
+    public void testHideMultiOptionURIOfPendingEnrollment(String pendingAuthenticator, String multiOptionURI,
+                                                          boolean shouldHide) {
+
+        AuthenticationContext context = new AuthenticationContext();
+        if (pendingAuthenticator != null) {
+            context.addEndpointParam(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR, pendingAuthenticator);
+        }
+        HttpServletRequest mockRequest = mock(HttpServletRequest.class);
+        when(mockRequest.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI)).thenReturn(multiOptionURI);
+        when(mockRequest.getParameter(FrameworkConstants.RequestParams.AUTHENTICATOR))
+                .thenReturn("email-otp-authenticator");
+
+        HttpServletRequest result = defaultStepHandler.hideMultiOptionURIOfPendingEnrollment(mockRequest, context);
+
+        if (shouldHide) {
+            Assert.assertNotSame(result, mockRequest, "The request should be wrapped to hide the multi option URI.");
+            Assert.assertNull(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI),
+                    "The multi option URI should not be readable from the returned request.");
+            Assert.assertEquals(result.getParameter(FrameworkConstants.RequestParams.AUTHENTICATOR),
+                    "email-otp-authenticator", "Other parameters of the request should be left as they are.");
+        } else {
+            Assert.assertSame(result, mockRequest, "The request should be returned as it is.");
+            Assert.assertEquals(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI), multiOptionURI,
+                    "The multi option URI should still be readable from the returned request.");
         }
     }
 }

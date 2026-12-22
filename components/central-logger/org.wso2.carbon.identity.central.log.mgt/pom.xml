@@ -21,12 +21,13 @@
     <parent>
         <artifactId>central-logger</artifactId>
         <groupId>org.wso2.carbon.identity.framework</groupId>
-        <version>7.11.284-SNAPSHOT</version>
+        <version>7.11.315-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <modelVersion>4.0.0</modelVersion>
     <packaging>bundle</packaging>
     <artifactId>org.wso2.carbon.identity.central.log.mgt</artifactId>
+    <name>WSO2 Carbon - Central Log Management</name>
 
     <build>
         <plugins>

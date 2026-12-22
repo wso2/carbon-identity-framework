@@ -39,6 +39,7 @@
             <class name="org.wso2.carbon.identity.mgt.endpoint.util.ApplicationDataRetrievalClientTest"/>
             <class name="org.wso2.carbon.identity.mgt.endpoint.util.FlowDataRetrievalClientTest"/>
             <class name="org.wso2.carbon.identity.mgt.endpoint.util.OrganizationDataRetrievalClientTest"/>
+            <class name="org.wso2.carbon.identity.mgt.endpoint.util.CompatibilitySettingsRetrievalClientTest"/>
         </classes>
     </test>
 </suite>

@@ -148,8 +148,6 @@
 				<DisplayName>Department</DisplayName>
 				<AttributeID>departmentNumber</AttributeID>
 				<Description>Department</Description>
-				<SupportedByDefault />
-				<ReadOnly />
 				<SharedProfileValueResolvingMethod>FromOrigin</SharedProfileValueResolvingMethod>
 			</Claim>
 			<Claim>
@@ -238,7 +236,6 @@
 				<DisplayName>External User ID</DisplayName>
 				<AttributeID>externalId</AttributeID>
 				<Description>Unique ID of the user used in external systems</Description>
-				<ReadOnly/>
 				<SharedProfileValueResolvingMethod>FromOrigin</SharedProfileValueResolvingMethod>
 			</Claim>
 			<Claim>
@@ -856,7 +853,6 @@
 				in your user store must be configured for this. -->
 				<AttributeID>pendingEmailAddress</AttributeID>
 				<Description>Claim to store newly updated email address until the new email address is verified.</Description>
-				<ReadOnly/>
 				<SharedProfileValueResolvingMethod>FromOrigin</SharedProfileValueResolvingMethod>
 			</Claim>
 			<Claim>
@@ -895,7 +891,6 @@
 				in your user store must be configured for this. -->
 				<AttributeID>pendingMobileNumber</AttributeID>
 				<Description>To store newly updated mobile number until it is verified.</Description>
-				<ReadOnly/>
 				<SharedProfileValueResolvingMethod>FromOrigin</SharedProfileValueResolvingMethod>
 			</Claim>
 			<Claim>
@@ -980,9 +975,7 @@
 				<!-- If user store based identity store is used, a proper mapped attribute
                 in your user store must be configured for this. -->
 				<AttributeID>preferredMFAOption</AttributeID>
-				<SupportedByDefault/>
 				<RegEx>^\\s*(\\{[\\s\\S]*\\}|\\[[\\s\\S]*\\])\\s*$</RegEx>
-				<ReadOnly>true</ReadOnly>
 				<Description>Set the user preferred MFA option</Description>
 				<SharedProfileValueResolvingMethod>FromOrigin</SharedProfileValueResolvingMethod>
 			</Claim>

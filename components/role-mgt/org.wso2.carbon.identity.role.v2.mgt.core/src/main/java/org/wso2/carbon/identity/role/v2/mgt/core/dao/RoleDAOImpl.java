@@ -178,9 +178,11 @@ import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_BY_TENANT_POSTGRESQL;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_AND_ROLE;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_AND_ROLE_DB2;
+import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_AND_ROLE_INFORMIX;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_AND_ROLE_ORACLE;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_USER_STORE_AND_ROLE;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_USER_STORE_AND_ROLE_DB2;
+import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_USER_STORE_AND_ROLE_INFORMIX;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLES_USERS_BY_TENANT_USER_STORE_AND_ROLE_ORACLE;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLE_AUDIENCE_SQL;
 import static org.wso2.carbon.identity.role.v2.mgt.core.dao.SQLQueries.GET_ROLE_BASIC_INFO_BY_ROLE_UUID_SQL;
@@ -230,6 +232,7 @@ public class RoleDAOImpl implements RoleDAO {
     private static final String GROUPS = "groups";
     private static final String PERMISSIONS = "permissions";
     private static final String ASSOCIATED_APPLICATIONS = "associatedApplications";
+    private static final String DISABLED_DOMAIN_NAME_PARAM = "DISABLED_DOMAIN_NAME_";
     private static final String PROPERTIES = "properties";
     private static final String IS_FRAGMENT_APP = "isFragmentApp";
 
@@ -2731,6 +2734,10 @@ public class RoleDAOImpl implements RoleDAO {
             }
             return query + filterQuery + GET_USERS_ROLES_BY_TENANT_AND_ROLE_NAME_TAIL_DB2;
         } else if (RoleConstants.INFORMIX.equals(databaseProductName)) {
+            query = GET_ROLES_USERS_BY_TENANT_AND_ROLE_INFORMIX;
+            if (userStoreDomain != null) {
+                query = GET_ROLES_USERS_BY_TENANT_USER_STORE_AND_ROLE_INFORMIX;
+            }
             return query + filterQuery + GET_USERS_ROLES_BY_TENANT_AND_ROLE_NAME_TAIL_INFORMIX;
         }
 
@@ -3031,10 +3038,12 @@ public class RoleDAOImpl implements RoleDAO {
         try (Connection connection = IdentityDatabaseUtil.getUserDBConnection(false)) {
             String databaseProductName = connection.getMetaData().getDatabaseProductName();
             String query = getDBTypeSpecificRoleUserRetrievalQueryByFilter(databaseProductName,
-                    filterQueryBuilder.getFilterQuery(), userStoreDomain);
+                    filterQueryBuilder.getFilterQuery() + getDisabledDomainsFilter(disabledDomainName),
+                    userStoreDomain);
             try (NamedPreparedStatement statement = new NamedPreparedStatement(connection, query)) {
                 statement.setInt(RoleConstants.RoleTableColumns.UM_TENANT_ID, tenantId);
                 statement.setString(RoleConstants.RoleTableColumns.UM_DOMAIN_NAME, userStoreDomain);
+                setDisabledDomainsFilterValues(statement, disabledDomainName);
                 statement.setInt(RoleConstants.OFFSET, offset);
                 statement.setInt(RoleConstants.LIMIT, limit);
                 statement.setInt(RoleConstants.ZERO_BASED_START_INDEX, offset);
@@ -3046,7 +3055,7 @@ public class RoleDAOImpl implements RoleDAO {
                         statement.setString(entry.getKey(), entry.getValue());
                     }
                 }
-                retrieveUsersFromResultSet(statement.executeQuery(), userList, disabledDomainName, tenantDomain);
+                retrieveUsersFromResultSet(statement.executeQuery(), userList, tenantDomain);
             }
         } catch (SQLException e) {
             throw new IdentityRoleManagementServerException(RoleConstants.Error.UNEXPECTED_SERVER_ERROR.getCode(),
@@ -3056,6 +3065,86 @@ public class RoleDAOImpl implements RoleDAO {
         return userList;
     }
 
+    @Override
+    public int getUserCountOfRoles(List<ExpressionNode> expressionNodes, String tenantDomain,
+                                   String userStoreDomain) throws IdentityRoleManagementException {
+
+        int tenantId = IdentityTenantUtil.getTenantId(tenantDomain);
+        FilterQueryBuilder filterQueryBuilder = new FilterQueryBuilder();
+        appendFilterQuery(expressionNodes, filterQueryBuilder);
+        Map<String, String> filterAttributeValue = filterQueryBuilder.getFilterAttributeValue();
+        List<String> disabledDomainNames = getDisabledDomainNames();
+        String query = String.format(SQLQueries.GET_ROLES_USERS_COUNT_BY_TENANT_AND_FILTER,
+                userStoreDomain != null ? SQLQueries.USER_STORE_DOMAIN_FILTER : StringUtils.EMPTY,
+                filterQueryBuilder.getFilterQuery() + getDisabledDomainsFilter(disabledDomainNames));
+
+        try (Connection connection = IdentityDatabaseUtil.getUserDBConnection(false);
+             NamedPreparedStatement statement = new NamedPreparedStatement(connection, query)) {
+            statement.setInt(RoleConstants.RoleTableColumns.UM_TENANT_ID, tenantId);
+            if (userStoreDomain != null) {
+                statement.setString(RoleConstants.RoleTableColumns.UM_DOMAIN_NAME, userStoreDomain);
+            }
+            setDisabledDomainsFilterValues(statement, disabledDomainNames);
+            if (filterAttributeValue != null) {
+                for (Map.Entry<String, String> entry : filterAttributeValue.entrySet()) {
+                    statement.setString(entry.getKey(), entry.getValue());
+                }
+            }
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) {
+                    return resultSet.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IdentityRoleManagementServerException(RoleConstants.Error.UNEXPECTED_SERVER_ERROR.getCode(),
+                    "Error while getting the user count of roles in tenantDomain: " + tenantDomain, e);
+        }
+        return 0;
+    }
+
+    /**
+     * Build the SQL condition that excludes users of disabled user stores, so that paging and counting are done
+     * only over the users that can be listed.
+     *
+     * @param disabledDomainNames Upper-case domain names of the disabled user stores.
+     * @return SQL condition ending with AND, or an empty string if there are no disabled user stores.
+     */
+    private String getDisabledDomainsFilter(List<String> disabledDomainNames) {
+
+        if (CollectionUtils.isEmpty(disabledDomainNames)) {
+            return StringUtils.EMPTY;
+        }
+        StringBuilder filter = new StringBuilder("UM_DOMAIN.UM_DOMAIN_NAME NOT IN (");
+        for (int i = 0; i < disabledDomainNames.size(); i++) {
+            if (i > 0) {
+                filter.append(", ");
+            }
+            filter.append(':').append(DISABLED_DOMAIN_NAME_PARAM).append(i).append(';');
+        }
+        return filter.append(") AND ").toString();
+    }
+
+    private void setDisabledDomainsFilterValues(NamedPreparedStatement statement, List<String> disabledDomainNames)
+            throws SQLException {
+
+        if (CollectionUtils.isEmpty(disabledDomainNames)) {
+            return;
+        }
+        for (int i = 0; i < disabledDomainNames.size(); i++) {
+            statement.setString(DISABLED_DOMAIN_NAME_PARAM + i, disabledDomainNames.get(i));
+        }
+    }
+
+    /**
+     * Retrieve users from the result set without filtering by user store, for queries that already exclude
+     * disabled user stores in SQL.
+     */
+    private void retrieveUsersFromResultSet(ResultSet resultSet, List<UserBasicInfo> userList, String tenantDomain)
+            throws SQLException, IdentityRoleManagementException {
+
+        retrieveUsersFromResultSet(resultSet, userList, null, tenantDomain);
+    }
+
     private void retrieveUsersFromResultSet(ResultSet resultSet, List<UserBasicInfo> userList,
                                             List<String> disabledDomainName, String tenantDomain)
             throws SQLException, IdentityRoleManagementException {
@@ -3063,7 +3152,7 @@ public class RoleDAOImpl implements RoleDAO {
         while (resultSet.next()) {
             String name = resultSet.getString(1);
             String domain = resultSet.getString(2);
-            if (!disabledDomainName.contains(domain)) {
+            if (disabledDomainName == null || !disabledDomainName.contains(domain)) {
                 if (StringUtils.isNotEmpty(domain)) {
                     name = UserCoreUtil.addDomainToName(name, domain);
                 }

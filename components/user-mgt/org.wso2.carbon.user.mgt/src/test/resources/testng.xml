@@ -28,6 +28,7 @@
             <class name="org.wso2.carbon.user.mgt.bulkImport.JsonConverterTest" />
             <class name="org.wso2.carbon.user.mgt.listeners.UserMgtFailureAuditLoggerTest" />
             <class name="org.wso2.carbon.user.mgt.listeners.UserManagementAuditLoggerTest" />
+            <class name="org.wso2.carbon.user.mgt.listeners.LegacyAuditLoggerEnablementTest" />
         </classes>
     </test>
 </suite>

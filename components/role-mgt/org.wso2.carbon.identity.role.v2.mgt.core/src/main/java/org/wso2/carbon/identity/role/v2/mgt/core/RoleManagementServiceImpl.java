@@ -452,6 +452,13 @@ public class RoleManagementServiceImpl implements RoleManagementService {
     }
 
     @Override
+    public int getUserCountOfRoles(String filter, String tenantDomain, String userStoreDomain)
+            throws IdentityRoleManagementException {
+
+        return roleDAO.getUserCountOfRoles(getExpressionNodes(filter), tenantDomain, userStoreDomain);
+    }
+
+    @Override
     public RoleBasicInfo updateUserListOfRole(String roleId, List<String> newUserIDList, List<String> deletedUserIDList,
                                               String tenantDomain) throws IdentityRoleManagementException {
 

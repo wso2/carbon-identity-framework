@@ -40,6 +40,7 @@
             <class name="org.wso2.carbon.identity.flow.execution.engine.model.FlowOrganizationTest"/>
             <class name="org.wso2.carbon.identity.flow.execution.engine.model.OTFIRetentionTest"/>
             <class name="org.wso2.carbon.identity.flow.execution.engine.model.FlowExecutionContextTest"/>
+            <class name="org.wso2.carbon.identity.flow.execution.engine.model.FlowUserTest"/>
         </classes>
     </test>
 </suite>
