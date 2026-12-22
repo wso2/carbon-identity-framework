@@ -1037,6 +1037,17 @@
     "INTERNAL",
     "APPLICATION"
   ],
+  "user_store_mgt.connection_url_validation.default_allowed_properties": [
+    "CREATE",
+    "IFEXISTS",
+    "DB_CLOSE_ON_EXIT",
+    "DB_CLOSE_DELAY",
+    "AUTO_RECONNECT",
+    "NETWORK_TIMEOUT",
+    "LOCK_TIMEOUT",
+    "QUERY_TIMEOUT",
+    "MODE"
+  ],
 
   "system_applications.read_only_apps": ["Console"],
 
