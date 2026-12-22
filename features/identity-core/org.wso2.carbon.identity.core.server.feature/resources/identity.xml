@@ -461,6 +461,12 @@
             </UserConsentEnabledGrantType>
         </UserConsentEnabledGrantTypes>
 
+        <!--Additional user types of the tokens issued by custom grant handlers can be configured as follows. This is
+        required only for the user types a grant handler decides per token request.-->
+        <!--<TokenUserTypes>-->
+            <!--<TokenUserType>CUSTOM_USER_TYPE</TokenUserType>-->
+        <!--</TokenUserTypes>-->
+
         <!--Custom token issuers can be configured as follows.-->
         <!--<SupportedTokenTypes>-->
             <!--<SupportedTokenType>-->

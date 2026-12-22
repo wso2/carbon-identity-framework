@@ -869,6 +869,14 @@
             </UserConsentEnabledGrantType>
         </UserConsentEnabledGrantTypes>
 
+        {% if oauth.extensions.token_user_types is defined %}
+        <TokenUserTypes>
+           {% for token_user_type in oauth.extensions.token_user_types %}
+           <TokenUserType>{{token_user_type}}</TokenUserType>
+           {% endfor %}
+        </TokenUserTypes>
+        {% endif %}
+
         {% if oauth.extensions.token_types is defined %}
         <SupportedTokenTypes>
            {% for token_type in oauth.extensions.token_types %}
