@@ -41,6 +41,7 @@ import org.wso2.carbon.core.util.AdminServicesUtil;
 import org.wso2.carbon.core.util.KeyStoreManager;
 import org.wso2.carbon.core.util.SignatureUtil;
 import org.wso2.carbon.identity.base.IdentityConstants;
+import org.wso2.carbon.identity.base.IdentityRuntimeException;
 import org.wso2.carbon.identity.core.IdentityKeyStoreResolver;
 import org.wso2.carbon.identity.core.internal.component.IdentityCoreServiceComponent;
 import org.wso2.carbon.identity.core.model.IdentityCacheConfig;
@@ -100,6 +101,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
@@ -1499,5 +1501,54 @@ public void testIsAgentIdentityEnabled_Default() throws Exception {
             String result = IdentityUtil.processSingleCharWildcard(value);
             assertEquals(result, expected);
         }
+    }
+
+    @Test(description = "Before identity core activates, the cache config must be read from the identity.xml parser.")
+    public void testGetIdentityCacheConfigBeforeIdentityCoreActivation() throws Exception {
+
+        IdentityCacheConfigKey cacheConfigKey = new IdentityCacheConfigKey("manager", "EarlyCache");
+        IdentityCacheConfig cacheConfig = new IdentityCacheConfig(cacheConfigKey);
+        cacheConfig.setTimeout(60);
+        Map<IdentityCacheConfigKey, IdentityCacheConfig> parsedCacheConfig = new HashMap<>();
+        parsedCacheConfig.put(cacheConfigKey, cacheConfig);
+
+        setPrivateStaticField(IdentityUtil.class, "identityCacheConfigurationHolder", new HashMap<>());
+        identityConfigParser.when(IdentityConfigParser::getIdentityCacheConfigurationHolder)
+                .thenReturn(parsedCacheConfig);
+
+        assertEquals(IdentityUtil.getIdentityCacheConfig("manager", "EarlyCache"), cacheConfig,
+                "Cache config should be read from the identity.xml parser before identity core activates");
+        assertEquals(IdentityUtil.getIdentityCacheConfig("manager", "$__local__$.EarlyCache"), cacheConfig,
+                "Local cache prefix should be ignored when reading from the identity.xml parser");
+        assertNull(IdentityUtil.getIdentityCacheConfig("manager", "UnknownCache"),
+                "A cache without a configuration should not get one");
+    }
+
+    @Test(description = "Once identity core has populated the cache config, the identity.xml parser must not be used.")
+    public void testGetIdentityCacheConfigAfterIdentityCoreActivation() throws Exception {
+
+        IdentityCacheConfigKey cacheConfigKey = new IdentityCacheConfigKey("manager", "PopulatedCache");
+        IdentityCacheConfig cacheConfig = new IdentityCacheConfig(cacheConfigKey);
+        Map<IdentityCacheConfigKey, IdentityCacheConfig> populatedCacheConfig = new HashMap<>();
+        populatedCacheConfig.put(cacheConfigKey, cacheConfig);
+        setPrivateStaticField(IdentityUtil.class, "identityCacheConfigurationHolder", populatedCacheConfig);
+
+        assertEquals(IdentityUtil.getIdentityCacheConfig("manager", "PopulatedCache"), cacheConfig);
+        assertNull(IdentityUtil.getIdentityCacheConfig("manager", "UnknownCache"));
+        identityConfigParser.verify(IdentityConfigParser::getInstance, never());
+        identityConfigParser.verify(IdentityConfigParser::getIdentityCacheConfigurationHolder, never());
+    }
+
+    @Test(description = "If identity.xml cannot be read early, the caller must get no cache config, as before.")
+    public void testGetIdentityCacheConfigWhenIdentityXmlCannotBeRead() throws Exception {
+
+        setPrivateStaticField(IdentityUtil.class, "identityCacheConfigurationHolder", new HashMap<>());
+        identityConfigParser.when(IdentityConfigParser::getInstance)
+                .thenThrow(IdentityRuntimeException.error("identity.xml not found"));
+        assertNull(IdentityUtil.getIdentityCacheConfig("manager", "EarlyCache"));
+
+        identityConfigParser.reset();
+        assertNull(IdentityUtil.getIdentityCacheConfig("manager", "EarlyCache"),
+                "A parser which returns no cache config should be tolerated");
     }
 }

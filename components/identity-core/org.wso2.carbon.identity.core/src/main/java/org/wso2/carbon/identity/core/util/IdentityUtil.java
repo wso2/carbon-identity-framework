@@ -287,14 +287,52 @@ public class IdentityUtil {
      * how the names are set in a clustered environment i.e. without the CachingConstants.LOCAL_CACHE_PREFIX.
      */
     public static IdentityCacheConfig getIdentityCacheConfig(String cacheManagerName, String cacheName) {
+
+        Map<IdentityCacheConfigKey, IdentityCacheConfig> cacheConfigurations = getIdentityCacheConfigurations();
         IdentityCacheConfigKey configKey = new IdentityCacheConfigKey(cacheManagerName, cacheName);
-        IdentityCacheConfig identityCacheConfig = identityCacheConfigurationHolder.get(configKey);
+        IdentityCacheConfig identityCacheConfig = cacheConfigurations.get(configKey);
         if (identityCacheConfig == null && cacheName.startsWith(CachingConstants.LOCAL_CACHE_PREFIX)) {
             configKey = new IdentityCacheConfigKey(cacheManagerName,
                     cacheName.replace(CachingConstants.LOCAL_CACHE_PREFIX, ""));
-            identityCacheConfig = identityCacheConfigurationHolder.get(configKey);
+            identityCacheConfig = cacheConfigurations.get(configKey);
         }
         return identityCacheConfig;
+    }
+
+    /**
+     * Get the cache configurations defined in identity.xml.
+     * <p>
+     * The configurations are copied to this class when identity core activates. A cache which is created before that,
+     * by a component which does not wait for identity core, would not find its configuration and would keep the
+     * default timeout and capacity for the lifetime of the server. Until identity core activates, the configurations
+     * are therefore read from the identity.xml parser directly, which does not depend on identity core being active.
+     *
+     * @return Cache configurations defined in identity.xml.
+     */
+    private static Map<IdentityCacheConfigKey, IdentityCacheConfig> getIdentityCacheConfigurations() {
+
+        Map<IdentityCacheConfigKey, IdentityCacheConfig> cacheConfigurations = identityCacheConfigurationHolder;
+        if (!cacheConfigurations.isEmpty()) {
+            return cacheConfigurations;
+        }
+        try {
+            // Make sure that identity.xml is parsed.
+            IdentityConfigParser.getInstance();
+            Map<IdentityCacheConfigKey, IdentityCacheConfig> parsedCacheConfigurations =
+                    IdentityConfigParser.getIdentityCacheConfigurationHolder();
+            if (parsedCacheConfigurations != null) {
+                return parsedCacheConfigurations;
+            }
+        } catch (RuntimeException e) {
+            /* identity.xml could not be read at this point. Keep the earlier behaviour for the caller, which is to
+             find no cache configuration. Identity core reads the file again when it activates and reports the
+             error. */
+            if (log.isDebugEnabled()) {
+                log.debug("Cache configurations could not be read from identity.xml before identity core is " +
+                        "activated.", e);
+            }
+        }
+        return cacheConfigurations;
     }
 
     public static IdentityCookieConfig getIdentityCookieConfig(String cookieName) {

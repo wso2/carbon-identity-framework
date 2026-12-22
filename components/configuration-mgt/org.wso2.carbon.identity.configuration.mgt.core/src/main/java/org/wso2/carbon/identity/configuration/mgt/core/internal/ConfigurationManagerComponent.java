@@ -34,7 +34,6 @@ import org.wso2.carbon.identity.configuration.mgt.core.dao.impl.CachedBackedConf
 import org.wso2.carbon.identity.configuration.mgt.core.dao.impl.ConfigurationDAOImpl;
 import org.wso2.carbon.identity.configuration.mgt.core.model.ConfigurationManagerConfigurationHolder;
 import org.wso2.carbon.identity.configuration.mgt.core.util.ConfigurationUtils;
-import org.wso2.carbon.identity.core.util.IdentityCoreInitializedEvent;
 import org.wso2.carbon.identity.organization.management.service.OrganizationManager;
 import org.wso2.carbon.identity.organization.resource.hierarchy.traverse.service.OrgResourceResolverService;
 import org.wso2.carbon.user.core.service.RealmService;
@@ -213,26 +212,5 @@ public class ConfigurationManagerComponent {
         if (log.isDebugEnabled()) {
             log.debug("DefaultConfigResolver unregistered: " + defaultConfigResolver.getClass().getName());
         }
-    }
-
-    @Reference(
-            name = "identityCoreInitializedEventService",
-            service = IdentityCoreInitializedEvent.class,
-            cardinality = ReferenceCardinality.OPTIONAL,
-            policy = ReferencePolicy.DYNAMIC,
-            unbind = "unsetIdentityCoreInitializedEventService"
-    )
-    protected void setIdentityCoreInitializedEventService(IdentityCoreInitializedEvent identityCoreInitializedEvent) {
-
-        /* This reference is optional on purpose. A mandatory reference makes this component wait for identity core,
-         and identity core waits for the migration client, which needs the ConfigurationManager registered by this
-         component. The event is only used to learn that identity core has loaded the identity.xml cache
-         configuration, so that the resource caches are not created before it. */
-        ConfigurationManagerComponentDataHolder.getInstance().setIdentityCoreInitialized(true);
-    }
-
-    protected void unsetIdentityCoreInitializedEventService(IdentityCoreInitializedEvent identityCoreInitializedEvent) {
-
-        ConfigurationManagerComponentDataHolder.getInstance().setIdentityCoreInitialized(false);
     }
 }
