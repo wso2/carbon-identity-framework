@@ -180,7 +180,8 @@ public class AppAssociatedRolesResolverImpl implements ApplicationRolesResolver 
         List<RoleV2> rolesAssociatedWithApp = getRolesAssociatedWithApplication(applicationId, appTenantDomain);
         if (StringUtils.isNotEmpty(authenticatedUser.getSharedUserId())) {
             // Add the shared role details to the roles list which are associated with the application.
-            addSharedRoleAssociations(authenticatedUser, rolesAssociatedWithApp, userRoleIds);
+            addSharedRoleAssociations(authenticatedUser, applicationId, appTenantDomain, rolesAssociatedWithApp,
+                    userRoleIds);
         }
 
         return rolesAssociatedWithApp.stream()
@@ -216,7 +217,8 @@ public class AppAssociatedRolesResolverImpl implements ApplicationRolesResolver 
         }
     }
 
-    private void addSharedRoleAssociations(AuthenticatedUser authenticatedUser, List<RoleV2> rolesAssociatedWithApp,
+    private void addSharedRoleAssociations(AuthenticatedUser authenticatedUser, String applicationId,
+                                           String appTenantDomain, List<RoleV2> rolesAssociatedWithApp,
                                            Set<String> userRoleIds) throws ApplicationRolesException {
 
         if (!isSharedUserAccessingSharedOrg(authenticatedUser)) {
@@ -225,6 +227,18 @@ public class AppAssociatedRolesResolverImpl implements ApplicationRolesResolver 
         try {
             String sharedTenantDomain = FrameworkServiceDataHolder.getInstance().getOrganizationManager()
                     .resolveTenantDomain(authenticatedUser.getAccessingOrganization());
+            /*
+             If the application is shared with the accessing organization, add the roles associated with the shared
+             application, which also include the organization created roles when organization custom roles are
+             enabled for the application.
+            */
+            if (!StringUtils.equals(appTenantDomain, sharedTenantDomain)) {
+                String sharedAppId = getSharedAppId(applicationId, appTenantDomain, sharedTenantDomain);
+                if (StringUtils.isNotBlank(sharedAppId)) {
+                    rolesAssociatedWithApp.addAll(getRolesAssociatedWithApplication(sharedAppId, sharedTenantDomain));
+                    return;
+                }
+            }
             List<String> roleIdsAssociatedWithApp = new ArrayList<>();
             for (RoleV2 role : rolesAssociatedWithApp) {
                 roleIdsAssociatedWithApp.add(role.getId());
