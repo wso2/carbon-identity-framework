@@ -605,7 +605,8 @@ public class DefaultApplicationValidator implements ApplicationValidator {
         String roleClaimUri = claimConfig.getRoleClaimURI();
         String userClaimUri = claimConfig.getUserClaimURI();
         if (claimConfig.isLocalClaimDialect()) {
-            if (StringUtils.isNotBlank(roleClaimUri) && !Arrays.asList(allLocalClaimUris).contains(roleClaimUri)) {
+            if (StringUtils.isNotBlank(roleClaimUri) && !Arrays.asList(allLocalClaimUris).contains(roleClaimUri)
+                && !UserCoreConstants.ROLE_CLAIM.equals(roleClaimUri)) {
                 validationMsg.add(String.format(CLAIM_NOT_AVAILABLE, roleClaimUri, tenantDomain));
             }
             if (StringUtils.isNotBlank(userClaimUri) && !Arrays.asList(allLocalClaimUris).contains(userClaimUri)) {
