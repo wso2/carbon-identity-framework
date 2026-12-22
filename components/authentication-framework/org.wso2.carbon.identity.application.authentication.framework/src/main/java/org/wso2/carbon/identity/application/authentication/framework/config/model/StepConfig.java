@@ -48,6 +48,7 @@ public class StepConfig implements Serializable {
     private boolean retrying;
     private boolean forced;
     private boolean skipPrompt;
+    private boolean allAuthenticationOptionsSelectable;
 
     public StepConfig() {
     }
@@ -277,6 +278,29 @@ public class StepConfig implements Serializable {
     public String getAuthenticatedAuthenticatorName() {
 
         return this.authenticatedAuthenticatorName;
+    }
+
+    /**
+     * Check whether an authentication option the application configured for this step, but an authentication
+     * script removed from it, may still be selected by the user.
+     *
+     * @return True if every authentication option configured for this step stays selectable.
+     */
+    public boolean isAllAuthenticationOptionsSelectable() {
+
+        return allAuthenticationOptionsSelectable;
+    }
+
+    /**
+     * Set whether an authentication option the application configured for this step, but an authentication
+     * script removed from it, may still be selected by the user.
+     *
+     * @param allAuthenticationOptionsSelectable True if every authentication option configured for this step
+     *                                           stays selectable.
+     */
+    public void setAllAuthenticationOptionsSelectable(boolean allAuthenticationOptionsSelectable) {
+
+        this.allAuthenticationOptionsSelectable = allAuthenticationOptionsSelectable;
     }
 
     /**

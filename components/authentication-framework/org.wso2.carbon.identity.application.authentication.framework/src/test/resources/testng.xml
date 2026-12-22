@@ -46,6 +46,7 @@
             <class name="org.wso2.carbon.identity.application.authentication.framework.handler.sequence.impl.DefaultStepBasedSequenceHandlerTest"/>
             <class name="org.wso2.carbon.identity.application.authentication.framework.handler.step.impl.DefaultStepHandlerTest"/>
 
+            <class name="org.wso2.carbon.identity.application.authentication.framework.config.model.OptimizedStepConfigTest"/>
             <class name="org.wso2.carbon.identity.application.authentication.framework.model.OptimizedAuthenticatedOrgDataTest"/>
 
             <class name="org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtilsTest"/>

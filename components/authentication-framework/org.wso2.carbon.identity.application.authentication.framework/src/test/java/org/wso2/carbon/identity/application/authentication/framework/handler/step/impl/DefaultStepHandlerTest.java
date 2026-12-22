@@ -36,10 +36,12 @@ import org.wso2.carbon.identity.application.authentication.framework.config.Conf
 import org.wso2.carbon.identity.application.authentication.framework.config.model.AuthenticatorConfig;
 import org.wso2.carbon.identity.application.authentication.framework.config.model.SequenceConfig;
 import org.wso2.carbon.identity.application.authentication.framework.config.model.StepConfig;
+import org.wso2.carbon.identity.application.authentication.framework.config.model.graph.AuthenticationGraph;
 import org.wso2.carbon.identity.application.authentication.framework.context.AuthenticationContext;
 import org.wso2.carbon.identity.application.authentication.framework.exception.AuthenticationFailedException;
 import org.wso2.carbon.identity.application.authentication.framework.exception.FrameworkException;
 import org.wso2.carbon.identity.application.authentication.framework.exception.LogoutFailedException;
+import org.wso2.carbon.identity.application.authentication.framework.internal.core.ApplicationAuthenticatorManager;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedIdPData;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticatedUser;
 import org.wso2.carbon.identity.application.authentication.framework.model.AuthenticationResult;
@@ -47,6 +49,7 @@ import org.wso2.carbon.identity.application.authentication.framework.model.Commo
 import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkConstants;
 import org.wso2.carbon.identity.application.authentication.framework.util.FrameworkUtils;
 import org.wso2.carbon.identity.application.authentication.framwork.test.utils.CommonTestUtils;
+import org.wso2.carbon.identity.application.common.model.IdentityProvider;
 import org.wso2.carbon.identity.central.log.mgt.utils.LoggerUtils;
 import org.wso2.carbon.identity.common.testng.WithCarbonHome;
 import org.wso2.carbon.identity.core.ServiceURL;
@@ -64,6 +67,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -880,45 +884,347 @@ public class DefaultStepHandlerTest {
         }
     }
 
-    private static final String MULTI_OPTION_URI_VALUE =
-            "/authenticationendpoint/oauth2_login.do?authenticators=totp%3ALOCAL%3Bemail-otp-authenticator%3ALOCAL";
+    private static final String STEP_AUTHENTICATOR = "email-otp-authenticator";
+    private static final String CONFIGURED_AUTHENTICATOR = "totp";
 
-    @DataProvider
-    public Object[][] multiOptionURIOfPendingEnrollmentData() {
+    /**
+     * Build a context whose step 2 is narrowed to {@value #STEP_AUTHENTICATOR} while the application configured
+     * both {@value #STEP_AUTHENTICATOR} and {@value #CONFIGURED_AUTHENTICATOR} for it.
+     *
+     * @param allOptionsSelectable Value of the step's allAuthenticationOptionsSelectable flag.
+     * @param withGraph            Whether the application has an authentication script.
+     * @return The authentication context.
+     */
+    private AuthenticationContext buildNarrowedStepContext(boolean allOptionsSelectable, boolean withGraph) {
 
-        return new Object[][] {
-                {"sms-otp-authenticator", MULTI_OPTION_URI_VALUE, true},
-                {null, MULTI_OPTION_URI_VALUE, false},
-                {"sms-otp-authenticator", null, false},
-                {"sms-otp-authenticator", "", false},
-        };
-    }
+        StepConfig liveStep = new StepConfig();
+        liveStep.setOrder(2);
+        liveStep.setAllAuthenticationOptionsSelectable(allOptionsSelectable);
+        liveStep.setAuthenticatorList(new ArrayList<>(Collections.singletonList(
+                new AuthenticatorConfig(STEP_AUTHENTICATOR, true, new HashMap<>()))));
 
-    @Test(dataProvider = "multiOptionURIOfPendingEnrollmentData")
-    public void testHideMultiOptionURIOfPendingEnrollment(String pendingAuthenticator, String multiOptionURI,
-                                                          boolean shouldHide) {
+        SequenceConfig sequenceConfig = new SequenceConfig();
+        Map<Integer, StepConfig> liveStepMap = new HashMap<>();
+        liveStepMap.put(2, liveStep);
+        sequenceConfig.setStepMap(liveStepMap);
+
+        if (withGraph) {
+            StepConfig configuredStep = new StepConfig();
+            configuredStep.setOrder(2);
+            List<AuthenticatorConfig> configuredList = new ArrayList<>();
+            configuredList.add(new AuthenticatorConfig(STEP_AUTHENTICATOR, true, new HashMap<>()));
+            AuthenticatorConfig configuredTotp =
+                    new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+            configuredTotp.setApplicationAuthenticator(mock(ApplicationAuthenticator.class));
+            configuredTotp.setIdPNames(new ArrayList<>(Collections.singletonList("LOCAL")));
+            Map<String, IdentityProvider> idps = new HashMap<>();
+            idps.put("LOCAL", new IdentityProvider());
+            configuredTotp.setIdPs(idps);
+            configuredList.add(configuredTotp);
+            configuredStep.setAuthenticatorList(configuredList);
+
+            AuthenticationGraph graph = new AuthenticationGraph();
+            Map<Integer, StepConfig> configuredStepMap = new HashMap<>();
+            configuredStepMap.put(2, configuredStep);
+            graph.setStepMap(configuredStepMap);
+            sequenceConfig.setAuthenticationGraph(graph);
+        }
 
         AuthenticationContext context = new AuthenticationContext();
-        if (pendingAuthenticator != null) {
-            context.addEndpointParam(FrameworkConstants.ENROLLMENT_PENDING_AUTHENTICATOR, pendingAuthenticator);
-        }
-        HttpServletRequest mockRequest = mock(HttpServletRequest.class);
-        when(mockRequest.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI)).thenReturn(multiOptionURI);
-        when(mockRequest.getParameter(FrameworkConstants.RequestParams.AUTHENTICATOR))
-                .thenReturn("email-otp-authenticator");
+        context.setSequenceConfig(sequenceConfig);
+        context.setCurrentStep(2);
+        return context;
+    }
 
-        HttpServletRequest result = defaultStepHandler.hideMultiOptionURIOfPendingEnrollment(mockRequest, context);
+    private StepConfig liveStepOf(AuthenticationContext context) {
 
-        if (shouldHide) {
-            Assert.assertNotSame(result, mockRequest, "The request should be wrapped to hide the multi option URI.");
-            Assert.assertNull(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI),
-                    "The multi option URI should not be readable from the returned request.");
-            Assert.assertEquals(result.getParameter(FrameworkConstants.RequestParams.AUTHENTICATOR),
-                    "email-otp-authenticator", "Other parameters of the request should be left as they are.");
-        } else {
-            Assert.assertSame(result, mockRequest, "The request should be returned as it is.");
-            Assert.assertEquals(result.getParameter(FrameworkConstants.RequestParams.MULTI_OPTION_URI), multiOptionURI,
-                    "The multi option URI should still be readable from the returned request.");
+        return context.getSequenceConfig().getStepMap().get(2);
+    }
+
+    private StepConfig configuredStepOf(AuthenticationContext context) {
+
+        return context.getSequenceConfig().getAuthenticationGraph().getStepMap().get(2);
+    }
+
+    /**
+     * Stub the authenticator manager so that {@value #CONFIGURED_AUTHENTICATOR} resolves to the given authenticator.
+     */
+    private MockedStatic<ApplicationAuthenticatorManager> mockAuthenticatorManager(
+            ApplicationAuthenticator authenticator) throws FrameworkException {
+
+        ApplicationAuthenticatorManager manager = mock(ApplicationAuthenticatorManager.class);
+        when(manager.getApplicationAuthenticatorByName(any(), any())).thenReturn(authenticator);
+        MockedStatic<ApplicationAuthenticatorManager> mockedManager =
+                mockStatic(ApplicationAuthenticatorManager.class);
+        mockedManager.when(ApplicationAuthenticatorManager::getInstance).thenReturn(manager);
+        return mockedManager;
+    }
+
+    private ApplicationAuthenticator satisfiedAuthenticator() throws AuthenticationFailedException {
+
+        ApplicationAuthenticator authenticator = mock(ApplicationAuthenticator.class);
+        when(authenticator.getName()).thenReturn(CONFIGURED_AUTHENTICATOR);
+        when(authenticator.isSatisfyAuthenticatorPrerequisites(any(), any())).thenReturn(true);
+        return authenticator;
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorSkippedWhenFlagIsNotSet() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(false, true);
+        StepConfig liveStep = liveStepOf(context);
+
+        AuthenticatorConfig restored = defaultStepHandler.restoreConfiguredAuthenticator(
+                request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+        Assert.assertNull(restored, "No option should be restored while the flag is not set.");
+        Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1,
+                "The live step should be left as the script narrowed it.");
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorAddsTheConfiguredOption() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            AuthenticatorConfig restored = defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertNotNull(restored, "The configured option should be restored.");
+            Assert.assertEquals(restored.getName(), CONFIGURED_AUTHENTICATOR);
+            Assert.assertNotNull(restored.getApplicationAuthenticator(),
+                    "The restored option should carry a freshly resolved authenticator.");
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 2,
+                    "The restored option should be added to the live step.");
+            Assert.assertSame(liveStep.getAuthenticatorList().get(1), restored);
         }
     }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorDoesNotShareTheConfiguredObject() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        AuthenticatorConfig configured = configuredStepOf(context).getAuthenticatorList().get(1);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            AuthenticatorConfig restored = defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertNotSame(restored, configured,
+                    "The restored option must be a copy, since the live step is stripped when the context is " +
+                            "optimized.");
+            // Simulate what the authentication context optimizer does to the live step.
+            restored.setApplicationAuthenticator(null);
+            restored.setIdPs(null);
+            restored.setIdPNames(null);
+
+            Assert.assertNotNull(configured.getApplicationAuthenticator(),
+                    "The application's own step configuration must survive the optimization of the live step.");
+            Assert.assertNotNull(configured.getIdps());
+            Assert.assertNotNull(configured.getIdpNames());
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorWhenNotConfiguredForTheStep() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            Assert.assertNull(defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, "sms-otp-authenticator"),
+                    "An authenticator the application did not configure for the step must not be restored.");
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1);
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorWithoutAnAuthenticationGraph() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, false);
+        StepConfig liveStep = liveStepOf(context);
+
+        Assert.assertNull(defaultStepHandler.restoreConfiguredAuthenticator(
+                request, context, liveStep, CONFIGURED_AUTHENTICATOR),
+                "An application without an authentication script has nothing to restore from.");
+        Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1);
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorWhenItCannotBeResolved() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored = mockAuthenticatorManager(null)) {
+            Assert.assertNull(defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR));
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1,
+                    "An option without a resolved authenticator must never be added to the step.");
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorWhenPrerequisitesAreNotSatisfied() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        ApplicationAuthenticator authenticator = mock(ApplicationAuthenticator.class);
+        when(authenticator.isSatisfyAuthenticatorPrerequisites(any(), any())).thenReturn(false);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored = mockAuthenticatorManager(authenticator)) {
+            Assert.assertNull(defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR));
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1);
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorIsIdempotent() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            defaultStepHandler.restoreConfiguredAuthenticator(request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+            defaultStepHandler.restoreConfiguredAuthenticator(request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 2,
+                    "Restoring the same option twice should not add it twice.");
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredIdpAddsTheConfiguredIdp() {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        AuthenticatorConfig liveTotp = new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+        liveTotp.setIdPs(new HashMap<>());
+        liveTotp.setIdPNames(new ArrayList<>());
+        liveStep.getAuthenticatorList().add(liveTotp);
+
+        defaultStepHandler.restoreConfiguredIdp(context, liveStep, liveTotp, "LOCAL");
+
+        Assert.assertNotNull(liveTotp.getIdps().get("LOCAL"), "The configured identity provider should be restored.");
+        Assert.assertTrue(liveTotp.getIdpNames().contains("LOCAL"));
+    }
+
+    @Test
+    public void testRestoreConfiguredIdpSkippedWhenFlagIsNotSet() {
+
+        AuthenticationContext context = buildNarrowedStepContext(false, true);
+        StepConfig liveStep = liveStepOf(context);
+        AuthenticatorConfig liveTotp = new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+        liveTotp.setIdPs(new HashMap<>());
+        liveTotp.setIdPNames(new ArrayList<>());
+
+        defaultStepHandler.restoreConfiguredIdp(context, liveStep, liveTotp, "LOCAL");
+
+        Assert.assertTrue(liveTotp.getIdps().isEmpty(),
+                "No identity provider should be restored while the flag is not set.");
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorReplacesAnUnresolvedStepEntry() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        // An entry the step holds under the same name, but whose authenticator the step could not resolve.
+        AuthenticatorConfig unresolved = new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+        liveStep.getAuthenticatorList().add(unresolved);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            AuthenticatorConfig restored = defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertNotNull(restored);
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 2,
+                    "The unresolved entry should be replaced rather than added beside.");
+            Assert.assertFalse(liveStep.getAuthenticatorList().contains(unresolved),
+                    "The entry the step could not resolve should be gone.");
+            Assert.assertTrue(liveStep.getAuthenticatorList().contains(restored),
+                    "The next request must be able to resolve the restored option from the step.");
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorKeepsAResolvedStepEntry() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        AuthenticatorConfig resolved = new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+        resolved.setApplicationAuthenticator(mock(ApplicationAuthenticator.class));
+        liveStep.getAuthenticatorList().add(resolved);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            defaultStepHandler.restoreConfiguredAuthenticator(request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 2);
+            Assert.assertTrue(liveStep.getAuthenticatorList().contains(resolved),
+                    "An entry the step can already resolve should be left alone.");
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorCarriesTheTenantDomain() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        context.setTenantDomain("abc.com");
+        StepConfig liveStep = liveStepOf(context);
+
+        try (MockedStatic<ApplicationAuthenticatorManager> ignored =
+                     mockAuthenticatorManager(satisfiedAuthenticator())) {
+            AuthenticatorConfig restored = defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR);
+
+            Assert.assertEquals(restored.getTenantDomain(), "abc.com",
+                    "The restored option should carry the tenant domain the context optimizer needs.");
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredAuthenticatorWhenTheLookupFails() throws Exception {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        ApplicationAuthenticatorManager manager = mock(ApplicationAuthenticatorManager.class);
+        when(manager.getApplicationAuthenticatorByName(any(), any()))
+                .thenThrow(new FrameworkException("Error while getting the authenticator."));
+
+        try (MockedStatic<ApplicationAuthenticatorManager> mockedManager =
+                     mockStatic(ApplicationAuthenticatorManager.class)) {
+            mockedManager.when(ApplicationAuthenticatorManager::getInstance).thenReturn(manager);
+
+            Assert.assertNull(defaultStepHandler.restoreConfiguredAuthenticator(
+                    request, context, liveStep, CONFIGURED_AUTHENTICATOR),
+                    "A failed lookup should leave the selection invalid rather than raise a server error.");
+            Assert.assertEquals(liveStep.getAuthenticatorList().size(), 1);
+        }
+    }
+
+    @Test
+    public void testRestoreConfiguredIdpWithoutAnIdpMap() {
+
+        AuthenticationContext context = buildNarrowedStepContext(true, true);
+        StepConfig liveStep = liveStepOf(context);
+        AuthenticatorConfig liveTotp = new AuthenticatorConfig(CONFIGURED_AUTHENTICATOR, true, new HashMap<>());
+        liveTotp.setIdPs(null);
+
+        defaultStepHandler.restoreConfiguredIdp(context, liveStep, liveTotp, "LOCAL");
+
+        Assert.assertNull(liveTotp.getIdps(),
+                "An authenticator configuration without an identity provider map should be left alone.");
+    }
+
 }
