@@ -62,6 +62,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -203,6 +204,67 @@ public class DefaultClaimHandlerTest {
                     defaultClaimHandler.getAppAssociatedRolesOfLocalUser(stepConfig, authenticationContext);
 
             Assert.assertEquals(applicationRoles, mappedApplicationRoles);
+        }
+    }
+
+    @Test
+    public void testGetAppAssociatedRolesOfLocalUserForSharedUser() throws Exception {
+
+        try (MockedStatic<FrameworkUtils> frameworkUtils = mockStatic(FrameworkUtils.class)) {
+
+            DefaultClaimHandler defaultClaimHandler = new DefaultClaimHandler();
+
+            // Parent organization user authenticated in the sequence.
+            StepConfig stepConfig = new StepConfig();
+            stepConfig.setSubjectAttributeStep(true);
+            AuthenticatedUser authenticatedUser = new AuthenticatedUser();
+            authenticatedUser.setUserId(TEST_USER_ID);
+            authenticatedUser.setTenantDomain(TEST_TENANT_DOMAIN);
+            stepConfig.setAuthenticatedUser(authenticatedUser);
+
+            AuthenticatedUser sharedUser = Mockito.mock(AuthenticatedUser.class);
+            when(sharedUser.getAccessingOrganization()).thenReturn(TEST_ORG_ID);
+            when(sharedUser.getSharedUserId()).thenReturn(TEST_SHARED_USER_ID);
+
+            // Shared application in the accessing organization.
+            ServiceProvider serviceProvider = new ServiceProvider();
+            serviceProvider.setApplicationResourceId(applicationId);
+            serviceProvider.setTenantDomain(TEST_ORG_TENANT_DOMAIN);
+
+            when(authenticationContext.getSequenceConfig()).thenReturn(sequenceConfig);
+            when(sequenceConfig.getApplicationConfig()).thenReturn(applicationConfig);
+            when(applicationConfig.getServiceProvider()).thenReturn(serviceProvider);
+
+            org.wso2.carbon.identity.organization.management.service.OrganizationManager orgManager =
+                    Mockito.mock(
+                            org.wso2.carbon.identity.organization.management.service.OrganizationManager.class);
+            FrameworkServiceDataHolder.getInstance().setOrganizationManager(orgManager);
+            when(orgManager.resolveTenantDomain(TEST_ORG_ID)).thenReturn(TEST_ORG_TENANT_DOMAIN);
+
+            frameworkUtils.when(() -> FrameworkUtils.getSharedUserIdentifiedInSequence(authenticationContext))
+                    .thenReturn(Optional.of(sharedUser));
+            frameworkUtils.when(() -> FrameworkUtils.getAppAssociatedRolesOfLocalUser(
+                            argThat(user -> TEST_SHARED_USER_ID.equals(getUserIdOrNull(user)) &&
+                                    TEST_ORG_TENANT_DOMAIN.equals(user.getTenantDomain())), eq(applicationId)))
+                    .thenReturn(mappedApplicationRoles);
+
+            List<String> applicationRoles =
+                    defaultClaimHandler.getAppAssociatedRolesOfLocalUser(stepConfig, authenticationContext);
+
+            // Roles are resolved for the shared user in the accessing organization.
+            Assert.assertEquals(applicationRoles, mappedApplicationRoles);
+            // The authenticated user of the step is not modified.
+            Assert.assertEquals(authenticatedUser.getUserId(), TEST_USER_ID);
+            Assert.assertEquals(authenticatedUser.getTenantDomain(), TEST_TENANT_DOMAIN);
+        }
+    }
+
+    private static String getUserIdOrNull(AuthenticatedUser user) {
+
+        try {
+            return user.getUserId();
+        } catch (Exception e) {
+            return null;
         }
     }
 
